@@ -9,13 +9,39 @@ pub const MPPT_SOURCES: [u8; 4] = [0x22, 0x23, 0x24, 0x25];
 /// assumed, to revisit: which devices, their PGN and addresses, and sides.
 pub const INVERTER_SOURCES: [u8; 2] = [0x30, 0x31];
 pub const HEATER_SOURCES: [u8; 2] = [0x32, 0x33];
-/// Placeholder until the real motor controller's frame is known.
 /// NMEA 2000 System Time (CAN6): UTC date and time from a GPS or chartplotter.
 pub const PGN_SYSTEM_TIME: u32 = 126992;
 
-pub const MOTOR_STATUS: u32 = 0x700;
-pub const ELCON_STATUS: u32 = 0x18ff50e5;
+/// The motor controller (CANopen node 0x23): TPDO3, the DC bus, at about
+/// 10 Hz. DC current (0.1 A, signed LE, + = drawn from the battery), then DC
+/// voltage (0.01 V, LE); bytes 4–7 unknown.
+pub const MOTOR_STATUS: u32 = 0x423;
+/// Elcon charger status, by source address: port's charger is 0xE7 and
+/// starboard's 0xE5.
+pub const ELCON_ADDRESSES: [u8; 2] = [0xe7, 0xe5];
+const ELCON_STATUS_BASE: u32 = 0x18ff_5000;
+
+pub fn is_elcon_status(id: u32) -> bool {
+    id & !0xff == ELCON_STATUS_BASE && ELCON_ADDRESSES.contains(&((id & 0xff) as u8))
+}
 pub const ELCON_FLAG_INPUT_VOLTAGE: u8 = 4;
+/// The Elcon's slave module replying with a register (see ELCON.md).
+pub const ELCON_SLAVE_REPLY: u32 = 0x1800_0001;
+pub const ELCON_LINE_REGISTER: u16 = 0x765e;
+
+/// Register 0x765E as the shore supply: about 140–152 on 120 V, 400 on 240 V,
+/// 0 or 1 with no AC. Volts (120 or 240), 0 without AC, or `None` for any
+/// other frame.
+pub fn decode_shore_volts(d: &[u8]) -> Option<i32> {
+    if d.len() != 8 || d[0] != 2 || d[1] != 0x8c || u16::from_be_bytes([d[2], d[3]]) != ELCON_LINE_REGISTER {
+        return None;
+    }
+    Some(match u16::from_be_bytes([d[4], d[5]]) {
+        0 | 1 => 0,
+        v if v >= 300 => 240,
+        _ => 120,
+    })
+}
 
 fn u16be(d: &[u8], i: usize) -> f64 {
     f64::from(u16::from_be_bytes([d[i], d[i + 1]]))
@@ -114,8 +140,9 @@ pub fn decode_system_time(d: &[u8]) -> Option<f64> {
     (days != 0xffff && t < 0xffff_fffe).then(|| f64::from(days) * 86_400_000.0 + f64::from(t) / 10.0)
 }
 
+/// The motor controller's DC current in A.
 pub fn decode_motor_status(d: &[u8]) -> Option<f64> {
-    (d.len() >= 2).then(|| s16be(d, 0) / 10.0)
+    (d.len() >= 4).then(|| f64::from(i16::from_le_bytes([d[0], d[1]])) / 10.0)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,6 +163,21 @@ pub fn decode_elcon_status(d: &[u8]) -> Option<ElconStatus> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decodes_logged_motor_and_charger_frames() {
+        // can4 423#AC034E1400006142 and can4 18FF50E7#020F00F800000000 (Dec 11 logs)
+        assert_eq!(decode_motor_status(&[0xAC, 0x03, 0x4E, 0x14, 0, 0, 0x61, 0x42]), Some(94.0));
+        assert_eq!(decode_motor_status(&[0xFA, 0xFF, 0x4E, 0x14, 0, 0, 0, 0]), Some(-0.6));
+        assert!(is_elcon_status(0x18FF50E7) && is_elcon_status(0x18FF50E5));
+        assert!(!is_elcon_status(0x18FF50E6) && !is_elcon_status(0x1806E7F4) && !is_elcon_status(0x18000001));
+        // 18000001#028C765E00970097 (110 V), 01900190 (220 V), 00010000 (AC lost), 028C765D00007901
+        let reply = |reg: [u8; 2], v: [u8; 4]| [2, 0x8C, reg[0], reg[1], v[0], v[1], v[2], v[3]];
+        assert_eq!(decode_shore_volts(&reply([0x76, 0x5E], [0x00, 0x97, 0x00, 0x97])), Some(120));
+        assert_eq!(decode_shore_volts(&reply([0x76, 0x5E], [0x01, 0x90, 0x01, 0x90])), Some(240));
+        assert_eq!(decode_shore_volts(&reply([0x76, 0x5E], [0x00, 0x01, 0x00, 0x00])), Some(0));
+        assert_eq!(decode_shore_volts(&reply([0x76, 0x5D], [0x00, 0x00, 0x79, 0x01])), None);
+    }
 
     #[test]
     fn decodes_logged_orion_frames() {

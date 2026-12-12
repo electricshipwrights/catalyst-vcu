@@ -10,11 +10,12 @@ pub enum SideName {
     Stbd,
 }
 
-/// Router buses (CAN1–6), plus 255 for frames the gateway makes up. The charger
-/// buses are assumed (each on its side's BMS bus).
-pub const BMS_BUS: [u8; 2] = [3, 2];
+/// Router buses (CAN1–6), plus 255 for frames the gateway makes up. Each
+/// side's BMS, charger and motor controller share a bus (CAN4 port, CAN5
+/// starboard).
+pub const BMS_BUS: [u8; 2] = [4, 5];
 pub const MOTOR_BUS: [u8; 2] = [4, 5];
-pub const CHARGER_BUS: [u8; 2] = [3, 2];
+pub const CHARGER_BUS: [u8; 2] = [4, 5];
 pub const NMEA_BUS: u8 = 6;
 pub const SELF_BUS: u8 = 255;
 
@@ -108,8 +109,9 @@ mod tests {
 
     #[test]
     fn routes_buses_and_reads_allocations() {
-        assert!(concerns(SideName::Port, 3) && concerns(SideName::Port, 6));
-        assert!(!concerns(SideName::Port, 2) && !concerns(SideName::Stbd, 4));
+        assert!(concerns(SideName::Port, 4) && concerns(SideName::Port, 6));
+        assert!(!concerns(SideName::Port, 5) && !concerns(SideName::Stbd, 4));
+        assert!(!concerns(SideName::Port, 3) && !concerns(SideName::Stbd, 2));
         assert_eq!(
             decode_allocation(&[2, 1, 0]),
             [Some(SideName::Stbd), Some(SideName::Port), None, None]

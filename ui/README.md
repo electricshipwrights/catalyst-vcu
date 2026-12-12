@@ -7,17 +7,18 @@ pnpm install
 pnpm dev          # bus server (ws://localhost:5190/bus) + Vite
 ```
 
+It needs Node and pnpm; without pnpm, `corepack enable pnpm` (Corepack comes with Node) or put `npx pnpm@10` in place of `pnpm`.
+
 Open the URL Vite prints. Add `?display` to get the screen alone at 1×, which is what a kiosk would load.
 
 ## How it fits together
 
 ```
- PORT: sim | replay |                              STBD: sim | replay |
-       candump | off                                   candump | off
-  BMS, charger ──CAN3──┐                       ┌──CAN2── BMS, charger
-  motor        ──CAN4──┼─► gateway stand-in ◄──┴──CAN5── motor
-  NMEA 2000    ──CAN6──┘   server/gateway.ts
-  (MPPTs, both sides)
+ PORT: sim | replay | candump | off           STBD: sim | replay | candump | off
+  BMS, charger, motor ──CAN4──┐         ┌──CAN5── BMS, charger, motor, helm
+  NMEA 2000 (MPPTs) ───CAN6───┤         │
+                              ▼         ▼
+                         gateway stand-in (server/gateway.ts)
                                    │ cannelloni packets per bus (or the real
                                    ▼ router's, over UDP)
                   src/display  (routes by bus, decodes bytes → UI)
@@ -46,15 +47,15 @@ netlify deploy --dir=dist            # a draft URL; add --prod to publish
 
 | Device | Bus | ID | Content |
 |---|---|---|---|
-| Orion BMS 2 | CAN3, CAN2 | `0x6B0` @ 125 Hz | pack current (0.1 A, signed BE, + = discharge), voltage (0.1 V), SOC (0.5 %), relay flags, checksum |
-| Orion BMS 2 | CAN3, CAN2 | `0x6B1` @ 10 Hz | DCL, CCL (A), high/low temp (°C), checksum |
-| Orion BMS 2 | CAN3, CAN2 | `0x036` @ 1 Hz | cell broadcast: id, voltage, resistance, open-circuit voltage |
-| Orion BMS 2 | CAN3, CAN2 | `0x1806E5F4` @ 1 Hz | Elcon command: max voltage and current (= CCL) |
-| Elcon charger | CAN3, CAN2 (assumed) | `0x18FF50E5` @ 1 Hz | charging voltage, current and status flags; silent without shore power |
+| Orion BMS 2 | CAN4, CAN5 | `0x6B0` @ 125 Hz | pack current (0.1 A, signed BE, + = discharge), voltage (0.1 V), SOC (0.5 %), relay flags, checksum |
+| Orion BMS 2 | CAN4, CAN5 | `0x6B1` @ 10 Hz | DCL, CCL (A), high/low temp (°C), checksum |
+| Orion BMS 2 | CAN4, CAN5 | `0x036` @ 1 Hz | cell broadcast: id, voltage, resistance, open-circuit voltage |
+| Orion BMS 2 | CAN4, CAN5 | `0x1806E7F4`, `0x1806E5F4` @ 1 Hz | Elcon command to its side's charger (port 0xE7, starboard 0xE5): max voltage and current (= CCL), and stop |
+| Elcon charger | CAN4, CAN5 | `0x18FF50E7` (port), `0x18FF50E5` (stbd) @ 1 Hz | charging voltage, current and status flags; silent without shore power. Also `0x18000000`–`02`, the charger's two modules talking to each other ([ELCON.md](../ELCON.md)); the display reads the shore supply from the slave's register `0x765E` in `0x18000001` (120 V or 240 V, under the plug), and the sim sends it for its shore inlet (30 A: 120 V, 50 A: 240 V) |
 | Victron MPPT 1–4 | CAN6 | `0x19F21422`–`25` @ 1 Hz | NMEA 2000 PGN 127508 Battery Status (LE) from sources 0x22–0x25: charge current into the battery = **solar in** |
 | Inverter, heater | CAN6 (assumed) | `0x19F21430`–`33` @ 1 Hz | **placeholder**: PGN 127508 from 0x30/0x31 (inverter, port/stbd) and 0x32/0x33 (heater), current = what each draws |
 | GPS (stand-in) | CAN6 | `0x19F01010` @ 1 Hz | NMEA 2000 PGN 126992 System Time from source 0x10: UTC days since 1970 and time of day (0.0001 s). The sim sends its clock (with the bench's season and time of day); the display's clock follows it while it's on the bus |
-| Motor controller | CAN4, CAN5 | `0x700` @ 20 Hz | **placeholder**: DC current (0.1 A, signed BE) = propulsion. Swap in the real controller's frame |
+| Motor controller | CAN4, CAN5 | `0x423` @ 10 Hz | CANopen node 0x23's DC bus: current (0.1 A, signed LE, + = drawn) = propulsion, then voltage (0.01 V, LE) |
 | Bench | bench (255) | `0x7F0` @ 1 Hz | stand-in MPPT allocation: one byte per MPPT (0 none, 1 port, 2 starboard) |
 
 Orion checksum: `(id + 8 + sum(bytes 0..6)) & 0xFF`. This was verified against all frames in `../2026-07-10-16-02-18.txt`.
@@ -80,4 +81,22 @@ pnpm bus --udp                                       # also broadcast the sim as
 pnpm bus --udp=192.168.1.255                         # or to one subnet or address
 ```
 
-Replay reads SLCAN logs (`t6B0805420…` with a trailing ms stamp) from `logs/` or the parent folder.
+Replay reads SLCAN logs (`t6B0805420…` with a trailing ms stamp), plain or gzipped, from `logs/` or the parent folder.
+
+`logs/` has chunks of the boat's Dec 10–11 logs, a file per side; start both sides together so they stay in step:
+
+```
+pnpm bus --port=replay:logs/2026-12-11-departure-port.txt.gz --stbd=replay:logs/2026-12-11-departure-stbd.txt.gz
+```
+
+| Chunk | Length | What happens |
+|---|---|---|
+| `2026-12-10-charge-start` | 10 min | Idle on 110 V shore power, then both chargers ramp to the BMS's 25 A |
+| `2026-12-11-charge-end` | 10 min | Overnight charging stops at 86/87 %; the chargers stay on the bus at 0 A |
+| `2026-12-11-departure` | 28 min | Unplugged, loads of about 45 A cycling on port, motors up, cruise at about 93 A and 1000 rpm |
+| `2026-12-11-full-power` | 16 min | Cruise, then full power at about 175 A and 1200 rpm |
+| `2026-12-11-port-soc-drop` | 10 min | Full power; port's SOC falls 72 → 50 % in about 70 s |
+| `2026-12-11-docking` | 13 min | Throttle back, short bursts on each motor, motors off |
+| `2026-12-11-afternoon-shore` | 35 min | Port's SOC jumps 50 → 69 %, then 220 V shore power on top of about 10 A of solar, chargers cycling |
+
+There's no NMEA 2000 in them, so solar doesn't show: it only lowers the pack current. `../tools/extract_chunks.py` cuts them from the `candump -L` logs (the router logs each bus to its SD card: can4 port, can5 starboard).

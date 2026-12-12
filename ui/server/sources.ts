@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import path from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import { parseCandump, parseSlcan, type WireFrame } from '../shared/can'
 import type { BusStatus } from '../shared/bus'
 
@@ -25,7 +26,9 @@ export class ReplaySource implements Source {
   constructor(readonly file: string, public speed = 1) {
     let at = 0
     let prev: number | null = null
-    for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const bytes = readFileSync(file)
+    const text = (file.endsWith('.gz') ? gunzipSync(bytes) : bytes).toString('utf8')
+    for (const line of text.split('\n')) {
       const f = parseSlcan(line)
       if (!f) continue
       if (f.stamp == null) at += 10

@@ -16,6 +16,8 @@ export type PowerView =
       online: true
       soc: number
       shore: boolean
+      // 120 or 240 on shore power when the charger says; null otherwise
+      shoreV: number | null
       solarA: number
       // Per MPPT 1–4; null when it isn't allocated to this side
       mpptA: (number | null)[]
@@ -77,6 +79,7 @@ export function powerView(r: SideReading, smoothing: Smoothing): PowerView {
     online: true,
     soc: r.soc,
     shore: r.shore,
+    shoreV: r.shore ? r.shoreV : null,
     solarA: Math.round(solar),
     mpptA: r.mpptA.map((a) => (a == null ? null : Math.max(0, a))),
     chargerA: c.chargerA == null ? null : Math.round(Math.max(0, c.chargerA)),

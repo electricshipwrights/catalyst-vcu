@@ -8,9 +8,8 @@ import {
   ORION_LIMITS,
   ORION_PACK,
   ORION_RELAYS_DEFAULT,
-  ELCON_COMMAND,
   ELCON_FLAGS,
-  ELCON_STATUS,
+  ELCON_ADDRESS,
   PGN_BATTERY_STATUS,
   MPPT_SOURCE_LIST,
   HEATER_SOURCES,
@@ -19,6 +18,12 @@ import {
   encodeElconCommand,
   encodeElconStatus,
   encodeMotorStatus,
+  elconCommandId,
+  elconStatusId,
+  encodeElconRegister,
+  ELCON_LINE_REGISTER,
+  ELCON_LINE_VALUE,
+  ELCON_SLAVE_REPLY,
   encodeOrionCell,
   encodeOrionLimits,
   encodeOrionPack,
@@ -258,15 +263,22 @@ export class BatterySim {
     })
     every(1000, () => {
       if (this.params.bms) {
-        send(ELCON_COMMAND, true, encodeElconCommand({ maxV: CHARGE_V_MAX, maxA: this.ccl, stop: this.ccl <= 0 }))
+        send(elconCommandId(ELCON_ADDRESS[this.side]), true, encodeElconCommand({ maxV: CHARGE_V_MAX, maxA: this.ccl, stop: this.ccl <= 0 }))
       }
       if (this.params.shore && this.params.charger) {
         const flags = (this.params.bms ? 0 : ELCON_FLAGS.commTimeout) | (this.chargerOn ? 0 : ELCON_FLAGS.stopped)
-        send(ELCON_STATUS, true, encodeElconStatus({ v: this.packV, a: this.charger + (this.charger > 0 ? noise(0.2) : 0), flags }))
+        send(elconStatusId(ELCON_ADDRESS[this.side]), true, encodeElconStatus({ v: this.packV, a: this.charger + (this.charger > 0 ? noise(0.2) : 0), flags }))
       }
     })
-    every(50, () => {
-      send(MOTOR_STATUS, false, encodeMotorStatus({ a: this.propulsionActual + noise(0.5) }))
+    // The charger's slave module reports the supply: the 30 A inlet is 120 V,
+    // the 50 A one 240 V
+    every(420, () => {
+      if (this.params.shore && this.params.charger) {
+        send(ELCON_SLAVE_REPLY, true, encodeElconRegister(ELCON_LINE_REGISTER, ELCON_LINE_VALUE[this.inlet === 30 ? 120 : 240]))
+      }
+    })
+    every(100, () => {
+      send(MOTOR_STATUS, false, encodeMotorStatus({ a: this.propulsionActual + noise(0.5), v: this.packV }))
     })
   }
 

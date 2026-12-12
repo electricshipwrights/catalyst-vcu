@@ -6,14 +6,16 @@ import type { Frame } from './can'
 
 export const GATEWAY_BUSES = {
   firmware: 1, // reserved for loading gateway firmware
-  bms: { port: 3, stbd: 2 },
+  // Each side's BMS, charger and motor controller share a bus (the router's
+  // Dec 10–11 logs); starboard's also carries the helm
+  bms: { port: 4, stbd: 5 },
   motor: { port: 4, stbd: 5 },
-  charger: { port: 3, stbd: 2 }, // assumed: on its side's BMS bus, since the Orion BMS drives the Elcon
+  charger: { port: 4, stbd: 5 },
   nmea: 6, // NMEA 2000, all four MPPTs
   self: 255, // frames the gateway makes up, such as the MPPT allocation
 }
 
-// Every bus in use, in order: the router's CAN1–6 plus any assumed ones
+// Every bus in use, in order: the router's CAN1–6 plus any others
 export const BUS_LIST = [...new Set([1, 2, 3, 4, 5, 6, ...BUSES.map((s) => GATEWAY_BUSES.charger[s]), GATEWAY_BUSES.self])].sort((a, b) => a - b)
 
 export const busName = (n: number) => (n === GATEWAY_BUSES.self ? 'bench' : n >= 1 && n <= 6 ? `CAN${n}` : `bus ${n}`)
@@ -26,7 +28,7 @@ export function busRoles(n: number) {
   const roles = BUSES.flatMap((s) => [
     g.bms[s] === n && `${SIDE[s]} BMS`,
     g.motor[s] === n && `${SIDE[s]} motor`,
-    g.charger[s] === n && `${SIDE[s]} charger?`,
+    g.charger[s] === n && `${SIDE[s]} charger`,
   ])
   roles.push(n === g.firmware && 'firmware', n === g.nmea && 'NMEA 2000 · MPPTs', n === g.self && 'MPPT allocation (stand-in)')
   return roles.filter(Boolean).join(' · ')

@@ -27,7 +27,7 @@ const PORT = Number(process.env.BUS_PORT ?? 5190)
 function listLogs() {
   return LOG_DIRS.filter(existsSync).flatMap((dir) =>
     readdirSync(dir)
-      .filter((f) => /\.(txt|log|slcan)$/i.test(f))
+      .filter((f) => /\.(txt|log|slcan)(\.gz)?$/i.test(f))
       .map((f) => path.relative(root, path.join(dir, f))),
   )
 }

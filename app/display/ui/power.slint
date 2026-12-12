@@ -9,6 +9,8 @@ export struct SideView {
     online: bool,
     soc: int,
     shore: bool,
+    // The shore supply, 120 or 240 V; 0 when unknown
+    shore-v: int,
     solar-a: int,
     // MPPTs 1–4: amps, or −1 when not allocated to this side
     mppt-a: [float],
@@ -205,9 +207,21 @@ component Soc {
         y: 15px;
     }
 
+    property <length> shore-w: 15px * 9 / 11;
+    property <length> shore-x: root.port ? (root.flow ? root.flow-x + root.flow-w : pct.x + pct.width) + 8px : (root.flow ? root.flow-x : number.x) - 8px - root.shore-w;
     if root.shore: ShoreIcon {
-        x: root.port ? (root.flow ? root.flow-x + root.flow-w : pct.x + pct.width) + 8px : (root.flow ? root.flow-x : number.x) - 8px - self.width;
+        x: root.shore-x;
         y: 17px;
+    }
+
+    // Its voltage under it, centered (beside it, both sides at 100% would meet)
+    if root.shore && root.view.shore-v > 0: Text {
+        x: root.shore-x + (root.shore-w - self.width) / 2;
+        y: 32px;
+        text: root.view.shore-v + "V";
+        font-size: 10px;
+        font-weight: 500;
+        color: Palette.dim;
     }
 }
 
