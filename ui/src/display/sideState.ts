@@ -3,7 +3,6 @@ import type { Frame } from '../../shared/can'
 import { DEFAULT_ALLOCATION, MPPT_ALLOCATION, decodeAllocation, type Bank } from '../../shared/gateway'
 import {
   ELCON_FLAGS,
-  ELCON_STATUS,
   HEATER_SOURCES,
   INVERTER_SOURCES,
   MOTOR_STATUS,
@@ -17,6 +16,7 @@ import {
   decodeMotorStatus,
   decodeOrionLimits,
   decodeOrionPack,
+  isElconStatus,
   n2kPgn,
   n2kSource,
   type ElconStatus,
@@ -111,7 +111,7 @@ export function ingest(raw: Raw, f: Omit<Frame, 't'>, at: number) {
   } else if (!f.ext && f.id === MOTOR_STATUS) {
     const m = decodeMotorStatus(f.data)
     if (m) raw.motor = { ...m, at }
-  } else if (f.ext && f.id === ELCON_STATUS) {
+  } else if (f.ext && isElconStatus(f.id)) {
     const c = decodeElconStatus(f.data)
     if (!c) return
     raw.charger = { ...c, at }

@@ -31,7 +31,9 @@ FIXTURE = ROOT / "app/core/tests/fixtures/parity.json"
 BITRATE = 250000
 
 # Frame formats, as in ui/shared/protocol.ts
-ORION_PACK, ORION_LIMITS, MOTOR_STATUS, ELCON_STATUS = 0x6B0, 0x6B1, 0x700, 0x18FF50E5
+ORION_PACK, ORION_LIMITS, MOTOR_STATUS = 0x6B0, 0x6B1, 0x423
+# Each side's Elcon status, by its address: port's is 0xE7, starboard's 0xE5
+ELCON_STATUS = {"can0": 0x18FF50E7, "can1": 0x18FF50E5}
 PGN_BATTERY_STATUS = 127508
 # System Time from a stand-in GPS: the display's clock while it's on the bus
 PGN_SYSTEM_TIME, TIME_SOURCE = 126992, 0x10
@@ -64,8 +66,9 @@ def pack_limits():
     return orion(ORION_LIMITS, struct.pack(">HHbbB", 494, 182, 24, 22, 0))
 
 
-def motor_status(amps):
-    return struct.pack(">h", clamp_int(amps * 10, -32768, 32767)) + bytes(6)
+def motor_status(amps, volts):
+    """The controller's DC bus (TPDO3): current in 0.1 A, then voltage in 0.01 V, LE."""
+    return struct.pack("<hH", clamp_int(amps * 10, -32768, 32767), clamp_int(volts * 100, 0, 0xFFFF)) + bytes(4)
 
 
 def battery_status(amps, sid):
@@ -132,13 +135,13 @@ def demo():
             solar, prop, house, charger, step = demo_values((t + offset_s) % LOOP_S)
             soc = base_soc + 4 * math.sin(2 * math.pi * t / LOOP_S)  # seamless over the loop
             pack_a = prop + house - solar - charger
-            frames = [(ORION_PACK, False, pack_status(pack_a, 52 + soc / 50, soc)), (MOTOR_STATUS, False, motor_status(prop))]
+            frames = [(ORION_PACK, False, pack_status(pack_a, 52 + soc / 50, soc)), (MOTOR_STATUS, False, motor_status(prop, 52 + soc / 50))]
             if tick % 10 == 0:
                 frames.append((ORION_LIMITS, False, pack_limits()))
                 for source in MPPT_SOURCES[iface]:  # the side's two MPPTs share its solar
                     frames.append((n2k_id(source), True, battery_status(solar / 2, tick // 10)))
                 if STEPS[step][3]:  # charger only reports on shore power
-                    frames.append((ELCON_STATUS, True, elcon_status(charger, 54.2)))
+                    frames.append((ELCON_STATUS[iface], True, elcon_status(charger, 54.2)))
                 if iface == "can0":  # one clock for the boat, from port's step
                     ms = STEP_CLOCK[step] + int((t % STEP_S) * 1000)
                     frames.append((n2k_id(TIME_SOURCE, PGN_SYSTEM_TIME), True, system_time(ms, tick // 10)))

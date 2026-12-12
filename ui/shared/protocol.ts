@@ -20,7 +20,11 @@ export const HEATER_SOURCES = { port: 0x32, stbd: 0x33 } as const
 export const PGN_SYSTEM_TIME = 126992
 export const TIME_SOURCE = 0x10
 
-export const MOTOR_STATUS = 0x700
+// The motor controller (CANopen node 0x23) on its side's motor bus: TPDO3,
+// the DC bus, at about 10 Hz. Layout from the Oct 6 and Dec 11 logs: DC
+// current (0.1 A, signed LE, + = drawn from the battery), then DC voltage
+// (0.01 V, LE); bytes 4–7 unknown.
+export const MOTOR_STATUS = 0x423
 
 const u16be = (d: Uint8Array, i: number) => (d[i] << 8) | d[i + 1]
 const s16be = (d: Uint8Array, i: number) => (u16be(d, i) << 16) >> 16
@@ -146,16 +150,24 @@ export function decodeSystemTime(d: Uint8Array): number | null {
   return days === 0xffff || t >= 0xfffffffe ? null : days * DAY_MS + t / 10
 }
 
-export type MotorStatus = { a: number }
+export type MotorStatus = { a: number; v: number }
 
 export const encodeMotorStatus = (p: MotorStatus) =>
-  Uint8Array.from([...be(clampInt(p.a * 10, -32768, 32767) & 0xffff), 0, 0, 0, 0, 0, 0])
+  Uint8Array.from([...le(clampInt(p.a * 10, -32768, 32767) & 0xffff), ...le(clampInt(p.v * 100, 0, 0xffff)), 0, 0, 0, 0])
 
 export const decodeMotorStatus = (d: Uint8Array): MotorStatus | null =>
-  d.length >= 2 ? { a: s16be(d, 0) / 10 } : null
+  d.length >= 4 ? { a: s16le(d, 0) / 10, v: u16le(d, 2) / 100 } : null
 
-export const ELCON_COMMAND = 0x1806e5f4
-export const ELCON_STATUS = 0x18ff50e5
+// Elcon chargers by source address: port's is 0xE7 and starboard's 0xE5 (the
+// Dec 11 logs). Each Orion commands its side's charger at that address.
+export const ELCON_ADDRESS = { port: 0xe7, stbd: 0xe5 } as const
+const ELCON_ADDRESSES = new Set<number>(Object.values(ELCON_ADDRESS))
+const ELCON_STATUS_BASE = 0x18ff5000
+const ELCON_COMMAND_BASE = 0x180600f4
+export const elconStatusId = (address: number) => (ELCON_STATUS_BASE | address) >>> 0
+export const elconCommandId = (address: number) => (ELCON_COMMAND_BASE | (address << 8)) >>> 0
+export const isElconStatus = (id: number) => (id & ~0xff) >>> 0 === ELCON_STATUS_BASE && ELCON_ADDRESSES.has(id & 0xff)
+export const isElconCommand = (id: number) => (id & ~0xff00) >>> 0 === ELCON_COMMAND_BASE && ELCON_ADDRESSES.has((id >> 8) & 0xff)
 export const ELCON_FLAGS = { hardware: 1, overTemp: 2, inputVoltage: 4, stopped: 8, commTimeout: 16 }
 
 export type ElconCommand = { maxV: number; maxA: number; stop: boolean }
@@ -173,3 +185,29 @@ export const encodeElconStatus = (p: ElconStatus) =>
 
 export const decodeElconStatus = (d: Uint8Array): ElconStatus | null =>
   d.length === 8 ? { v: u16be(d, 0) / 10, a: u16be(d, 2) / 10, flags: d[4] } : null
+
+// Each Elcon HK-J is two 3.3 kW modules: the master (node 1, which speaks the
+// frames above) and a slave (node 2), talking on the same bus as 0x180000<dest>
+// with the source in byte 0. The IDs are the same whatever the charger's
+// address, so two chargers can't share a bus. Notes: ../../ELCON.md.
+// Nothing reads them yet; register 0x765E would tell 110 V (≈ 140–152) from
+// 220 V (400) shore power, and 0 or 1 means no AC.
+export const ELCON_INTERNAL_IDS = new Set([0x18000000, 0x18000001, 0x18000002])
+export const isElconInternal = (id: number) => ELCON_INTERNAL_IDS.has(id)
+
+export type ElconInternal =
+  | { kind: 'read'; registers: number[] } // master asks the slave for registers
+  | { kind: 'value'; register: number; hi: number; lo: number } // slave's reply, or a master write
+  | { kind: 'mode'; hi: number; lo: number } // 0x5007, 1 Hz
+  | { kind: 'other' }
+
+export function decodeElconInternal(d: Uint8Array): ElconInternal {
+  if (d.length < 4) return { kind: 'other' }
+  const op = d[1]
+  const reg = u16be(d, 2)
+  if (op === 0x8b) return { kind: 'read', registers: [reg, ...(d.length >= 8 ? [u16be(d, 4), u16be(d, 6)] : [])] }
+  if (d.length < 8) return { kind: 'other' }
+  if (reg === 0x5007) return { kind: 'mode', hi: u16be(d, 4), lo: u16be(d, 6) }
+  if (op === 0x8c || op === 0x80) return { kind: 'value', register: reg, hi: u16be(d, 4), lo: u16be(d, 6) }
+  return { kind: 'other' }
+}

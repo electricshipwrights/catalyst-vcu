@@ -25,12 +25,11 @@ The mapping lives in `ui/shared/gateway.ts` (`GATEWAY_BUSES`).
 | 6 | PGN 127508 from sources 0x22–0x25 | Solar per MPPT 1–4 | 5 s → MPPT off |
 | 6 | PGN 127508 from 0x30 / 0x31 (assumed) | Inverter current, port / starboard | 5 s → counted as base load |
 | 6 | PGN 127508 from 0x32 / 0x33 (assumed) | Heater current, port / starboard | 5 s → counted as base load |
-| 2, 3? | `0x18FF50E5` Elcon status | Charging current, shore power | 2 s → unplugged |
+| 2, 3? | `0x18FF50E7` (port), `0x18FF50E5` (starboard) Elcon status | Charging current, shore power | 2 s → unplugged |
 
 ## Assumed for now
 
-- **Chargers** on their side's BMS bus (CAN3 port, CAN2 starboard), since the Orion BMS normally drives the Elcon over CAN. Both Elcons use the same IDs, so they can't share one bus. The Elcon defaults to 250k and these buses run at 500k, so this needs confirming.
-- **Motor current** is decoded from the placeholder `0x700` layout until `0x423`'s layout is known.
+- **Chargers** on their side's BMS bus (CAN3 port, CAN2 starboard). The Dec 10–11 logs (from a logger with each side on one bus) have each Orion driving its own Elcon, port's at 0xE7 and starboard's at 0xE5, on the same bus as the BMS. Each Elcon's two modules also talk on that bus with fixed IDs (`0x18000000`–`02`, see [ELCON.md](ELCON.md)), so the two chargers still can't share one. The Elcon defaults to 250k and these buses run at 500k, so the bitrate needs confirming.
 - **MPPT 1–4** are NMEA 2000 sources 0x22–0x25. Addresses can change after an address claim, so the NAME (PGN 60928) is the robust key.
 - **Inverter and heater** (cooking and heating) report on CAN6, one of each per side, as PGN 127508 with the current they draw. The device, PGN, addresses and sides are all placeholders. The display shows them as parts of the house load; the rest is "base".
 - **MPPT allocation** is TBD. The display assumes 2/2 (MPPT 1–2 port, 3–4 starboard) unless it receives `0x7F0` (one byte per MPPT: 0 none, 1 port, 2 starboard), which the bench sends on a made-up bus 255.
@@ -41,8 +40,9 @@ The bus server stands in for the router: it puts each simulated side's frames on
 
 ## Open questions
 
-- [ ] Which buses are the chargers on, and which side is which?
-- [ ] Byte layouts of the motor controller's `0x423` (and `0x223` for RPM).
+- [ ] Which gateway buses are the chargers on? (Which side is which: port 0xE7, starboard 0xE5.)
+- [x] `0x423`: DC current (0.1 A, signed LE) and voltage (0.01 V, LE). `0x223` starts with RPM (signed LE).
+- [ ] Show the shore supply (110 V or 220 V) from the Elcon's register `0x765E` ([ELCON.md](ELCON.md))?
 - [ ] Do the Victron MPPTs send PGN 127508 on CAN6? A short CAN6 capture would confirm.
 - [ ] MPPT allocation: how it's decided, where the display learns it, and which unit is MPPT 1–4.
 - [ ] Is negative motor current regen or sensor offset? Oct 6 dips to −6 A on both motors.

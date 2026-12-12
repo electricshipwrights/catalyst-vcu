@@ -115,7 +115,7 @@ impl Raw {
             if let Some(a) = decode_motor_status(data) {
                 self.motor = Some(Stamped { value: a, at });
             }
-        } else if ext && id == ELCON_STATUS {
+        } else if ext && is_elcon_status(id) {
             let Some(c) = decode_elcon_status(data) else {
                 return;
             };

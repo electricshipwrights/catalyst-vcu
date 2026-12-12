@@ -12,7 +12,7 @@ import { toHex, type Frame } from '../shared/can'
 import { MPPT_ALLOCATION, encodeAllocation } from '../shared/gateway'
 import {
   ELCON_FLAGS,
-  ELCON_STATUS,
+  ELCON_ADDRESS,
   HEATER_SOURCES,
   INVERTER_SOURCES,
   MOTOR_STATUS,
@@ -23,6 +23,7 @@ import {
   encodeBatteryStatus,
   encodeElconStatus,
   encodeMotorStatus,
+  elconStatusId,
   encodeOrionLimits,
   encodeOrionPack,
   n2kId,
@@ -81,7 +82,7 @@ for (let k = 0; k * TICK_MS < END_MS; k++) {
     push(at, ORION_PACK, false, d)
   }
   const mt = (k * TICK_MS + 55) / 1000
-  if (motorOn(mt)) push(k * TICK_MS + 55, MOTOR_STATUS, false, encodeMotorStatus({ a: propulsion(mt) }))
+  if (motorOn(mt)) push(k * TICK_MS + 55, MOTOR_STATUS, false, encodeMotorStatus({ a: propulsion(mt), v: 52 }))
 }
 
 for (let s = 0; s * 1000 < END_MS; s++) {
@@ -106,7 +107,7 @@ for (let s = 0; s * 1000 < END_MS; s++) {
   const tc = (s * 1000 + 500) / 1000
   if (chargerOn(tc)) {
     const flags = shore(tc) ? 0 : ELCON_FLAGS.inputVoltage | ELCON_FLAGS.stopped
-    push(s * 1000 + 500, ELCON_STATUS, true, encodeElconStatus({ v: 54.2, a: charger(tc), flags }))
+    push(s * 1000 + 500, elconStatusId(ELCON_ADDRESS.port), true, encodeElconStatus({ v: 54.2, a: charger(tc), flags }))
   }
 }
 

@@ -4,10 +4,10 @@
 import type { BusName } from '../shared/bus'
 import { fromHex, type WireFrame } from '../shared/can'
 import { GATEWAY_BUSES, MPPT_ALLOCATION, encodeAllocation, encodeCannelloni, type Bank, type GatewayFrame } from '../shared/gateway'
-import { ELCON_COMMAND, ELCON_STATUS, MOTOR_STATUS, PGN_SYSTEM_TIME, TIME_SOURCE, encodeSystemTime, n2kId } from '../shared/protocol'
+import { MOTOR_STATUS, isElconCommand, isElconInternal, isElconStatus, PGN_SYSTEM_TIME, TIME_SOURCE, encodeSystemTime, n2kId } from '../shared/protocol'
 
 function busFor(side: BusName, f: WireFrame) {
-  if (f.ext && (f.id === ELCON_STATUS || f.id === ELCON_COMMAND)) return GATEWAY_BUSES.charger[side]
+  if (f.ext && (isElconStatus(f.id) || isElconCommand(f.id) || isElconInternal(f.id))) return GATEWAY_BUSES.charger[side]
   if (f.ext) return GATEWAY_BUSES.nmea
   if (f.id === MOTOR_STATUS) return GATEWAY_BUSES.motor[side]
   return GATEWAY_BUSES.bms[side]
