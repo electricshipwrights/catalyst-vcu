@@ -54,6 +54,8 @@ impl Eta {
 pub struct PowerView {
     pub soc: f64,
     pub shore: bool,
+    /// 120 or 240 on shore power when the charger says; `None` otherwise.
+    pub shore_v: Option<i32>,
     pub solar_a: i32,
     /// Per MPPT 1–4; `None` when it isn't allocated to this side.
     pub mppt_a: [Option<f64>; 4],
@@ -141,6 +143,7 @@ pub fn power_view(reading: Option<&Reading>, smoothing: Smoothing) -> Option<Pow
     Some(PowerView {
         soc,
         shore: r.live.shore,
+        shore_v: r.live.shore_v.filter(|_| r.live.shore),
         solar_a: js_round(solar) as i32,
         mppt_a: r.live.mppt_a.map(|a| a.map(|a| a.max(0.0))),
         charger_a: c.charger_a.map(|a| js_round(a.max(0.0)) as i32),

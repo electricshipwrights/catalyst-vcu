@@ -105,6 +105,7 @@ pub fn side_view(v: Option<PowerView>) -> SideView {
         online: true,
         soc: v.soc.round() as i32,
         shore: v.shore,
+        shore_v: v.shore_v.unwrap_or(0),
         solar_a: v.solar_a,
         mppt_a: Rc::new(slint::VecModel::from(
             v.mppt_a.map(|a| a.map_or(-1.0, |a| a as f32)).to_vec(),

@@ -16,6 +16,8 @@ import {
   decodeMotorStatus,
   decodeOrionLimits,
   decodeOrionPack,
+  decodeShoreVolts,
+  ELCON_SLAVE_REPLY,
   isElconStatus,
   n2kPgn,
   n2kSource,
@@ -46,6 +48,8 @@ export type Live = Currents & {
   packA: number
   limits: OrionLimits | null
   shore: boolean
+  // The shore supply from the charger: 120 or 240 V; null when it's silent or has no AC
+  shoreV: number | null
   // MPPTs 1–4: current from each one allocated to this side, null for the rest
   mpptA: (number | null)[]
   // How many MPPTs are allocated to this side, reporting or not
@@ -63,6 +67,7 @@ export type Raw = {
   solar: Map<number, Stamped<{ a: number }>>
   motor: Stamped<{ a: number }> | null
   charger: Stamped<ElconStatus> | null
+  line: Stamped<{ v: number }> | null
   house: Stamped<{ a: number }> | null
   heater: Stamped<{ a: number }> | null
   inverter: Stamped<{ a: number }> | null
@@ -76,6 +81,7 @@ export const emptyRaw = (side: BusName): Raw => ({
   solar: new Map(),
   motor: null,
   charger: null,
+  line: null,
   house: null,
   heater: null,
   inverter: null,
@@ -116,6 +122,9 @@ export function ingest(raw: Raw, f: Omit<Frame, 't'>, at: number) {
     if (!c) return
     raw.charger = { ...c, at }
     sampleHouse(raw, at)
+  } else if (f.ext && f.id === ELCON_SLAVE_REPLY) {
+    const v = decodeShoreVolts(f.data)
+    if (v != null) raw.line = { v, at }
   } else if (f.ext && n2kPgn(f.id) === PGN_BATTERY_STATUS && MPPT_SOURCES.has(n2kSource(f.id))) {
     const b = decodeBatteryStatus(f.data)
     if (b?.a == null) return
@@ -159,6 +168,7 @@ export function read(raw: Raw, now: number): Live | { online: false } {
     heaterA: fresh(raw.heater, now, DEVICE_STALE_MS)?.a ?? null,
     inverterA: fresh(raw.inverter, now, DEVICE_STALE_MS)?.a ?? null,
     shore: !!charger && !(charger.flags & ELCON_FLAGS.inputVoltage),
+    shoreV: fresh(raw.line, now, CHARGER_STALE_MS)?.v || null,
     mpptA: MPPT_SOURCE_LIST.map((s) => (mine(raw, s) ? (fresh(raw.solar.get(s), now, DEVICE_STALE_MS)?.a ?? null) : null)),
     mppts: MPPT_SOURCE_LIST.filter((s) => mine(raw, s)).length,
   }

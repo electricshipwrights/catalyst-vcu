@@ -20,6 +20,10 @@ import {
   encodeMotorStatus,
   elconCommandId,
   elconStatusId,
+  encodeElconRegister,
+  ELCON_LINE_REGISTER,
+  ELCON_LINE_VALUE,
+  ELCON_SLAVE_REPLY,
   encodeOrionCell,
   encodeOrionLimits,
   encodeOrionPack,
@@ -264,6 +268,13 @@ export class BatterySim {
       if (this.params.shore && this.params.charger) {
         const flags = (this.params.bms ? 0 : ELCON_FLAGS.commTimeout) | (this.chargerOn ? 0 : ELCON_FLAGS.stopped)
         send(elconStatusId(ELCON_ADDRESS[this.side]), true, encodeElconStatus({ v: this.packV, a: this.charger + (this.charger > 0 ? noise(0.2) : 0), flags }))
+      }
+    })
+    // The charger's slave module reports the supply: the 30 A inlet is 120 V,
+    // the 50 A one 240 V
+    every(420, () => {
+      if (this.params.shore && this.params.charger) {
+        send(ELCON_SLAVE_REPLY, true, encodeElconRegister(ELCON_LINE_REGISTER, ELCON_LINE_VALUE[this.inlet === 30 ? 120 : 240]))
       }
     })
     every(100, () => {

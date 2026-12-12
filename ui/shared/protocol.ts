@@ -190,9 +190,10 @@ export const decodeElconStatus = (d: Uint8Array): ElconStatus | null =>
 // frames above) and a slave (node 2), talking on the same bus as 0x180000<dest>
 // with the source in byte 0. The IDs are the same whatever the charger's
 // address, so two chargers can't share a bus. Notes: ../../ELCON.md.
-// Nothing reads them yet; register 0x765E would tell 110 V (≈ 140–152) from
-// 220 V (400) shore power, and 0 or 1 means no AC.
+// The display reads one register from them: the shore supply.
 export const ELCON_INTERNAL_IDS = new Set([0x18000000, 0x18000001, 0x18000002])
+export const ELCON_SLAVE_REPLY = 0x18000001
+export const ELCON_LINE_REGISTER = 0x765e
 export const isElconInternal = (id: number) => ELCON_INTERNAL_IDS.has(id)
 
 export type ElconInternal =
@@ -211,3 +212,20 @@ export function decodeElconInternal(d: Uint8Array): ElconInternal {
   if (op === 0x8c || op === 0x80) return { kind: 'value', register: reg, hi: u16be(d, 4), lo: u16be(d, 6) }
   return { kind: 'other' }
 }
+
+// The slave's reply with a register's value: source 2, op 0x8C, the register,
+// then its value (two words, the same while AC is present)
+export const encodeElconRegister = (register: number, value: number) =>
+  Uint8Array.from([2, 0x8c, ...be(register), ...be(value), ...be(value)])
+
+// Register 0x765E, every 420 ms while AC is present, read as the shore supply:
+// about 140–152 on 120 V (low line), 400 on 240 V (high line), and 0 or 1 with
+// no AC. Volts (120 or 240), 0 without AC, or null for any other frame.
+export function decodeShoreVolts(d: Uint8Array): number | null {
+  if (d.length !== 8 || d[0] !== 2 || d[1] !== 0x8c || u16be(d, 2) !== ELCON_LINE_REGISTER) return null
+  const v = u16be(d, 4)
+  return v <= 1 ? 0 : v >= 300 ? 240 : 120
+}
+
+// What the sim and tests send for a supply: 120 V, 240 V or none
+export const ELCON_LINE_VALUE = { 0: 0, 120: 152, 240: 400 } as const

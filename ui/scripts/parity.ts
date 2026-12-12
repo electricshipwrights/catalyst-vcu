@@ -22,6 +22,10 @@ import {
   PGN_BATTERY_STATUS,
   encodeBatteryStatus,
   encodeElconStatus,
+  encodeElconRegister,
+  ELCON_LINE_REGISTER,
+  ELCON_LINE_VALUE,
+  ELCON_SLAVE_REPLY,
   encodeMotorStatus,
   elconStatusId,
   encodeOrionLimits,
@@ -61,6 +65,8 @@ const propulsion = (t: number) =>
 const chargerOn = (t: number) => t >= 60 && t < 100
 const shore = (t: number) => t < 90
 const charger = (t: number) => (chargerOn(t) && shore(t) ? 40 : 0)
+// The supply the charger sees: 120 V, then 240 V, then none once unplugged
+const supply = (t: number) => (t < 75 ? 120 : shore(t) ? 240 : 0)
 const base = (t: number) => (fullThrottle(t) ? 10 : t < 150 ? 12 : 0.4)
 // The house loads that report: a steady heater, and an inverter cycling a cooktop
 const heater = (t: number) => (t >= 20 && t < 150 ? 6 : 0)
@@ -111,6 +117,13 @@ for (let s = 0; s * 1000 < END_MS; s++) {
   }
 }
 
+// The charger's slave module reports the supply every 420 ms; also another
+// register, which the display ignores
+for (let at = 60_000; at < 100_000; at += 420) {
+  push(at + 3, ELCON_SLAVE_REPLY, true, encodeElconRegister(ELCON_LINE_REGISTER, ELCON_LINE_VALUE[supply(at / 1000)]))
+  push(at + 4, ELCON_SLAVE_REPLY, true, encodeElconRegister(0x765d, 0x7901))
+}
+
 frames.sort((a, b) => a.at - b.at)
 
 // Mirrors the interval body of useSide()
@@ -139,7 +152,7 @@ function tick(now: number): SideReading {
 
 const view = (v: PowerView) =>
   v.online
-    ? [v.soc, v.shore, v.solarA, v.inA, v.outA, v.propulsionA, v.netA, v.eta, v.mpptA, v.chargerA, v.baseA, v.heaterA, v.inverterA]
+    ? [v.soc, v.shore, v.shoreV, v.solarA, v.inA, v.outA, v.propulsionA, v.netA, v.eta, v.mpptA, v.chargerA, v.baseA, v.heaterA, v.inverterA]
     : null
 
 // The load scale, from this side alone
@@ -219,6 +232,8 @@ const rangeOut = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 writeFileSync(rangeOut, JSON.stringify({ cases: rangeCases, speeds }, null, 1))
 console.log(`${rangeCases.length} range cases → ${path.relative(process.cwd(), rangeOut)}`)
 
-const etas = new Set(ticks.flatMap((t) => [(t as unknown[])[2], (t as unknown[])[3]]).map((v) => (v ? (v as unknown[])[7] : 'offline')))
+const etas = new Set(ticks.flatMap((t) => [(t as unknown[])[2], (t as unknown[])[3]]).map((v) => (v ? (v as unknown[])[8] : "offline")))
 console.log(`${frames.length} frames, ${ticks.length} ticks → ${path.relative(process.cwd(), out)}`)
 console.log(`eta values seen: ${[...etas].slice(0, 12).join(' | ')}${etas.size > 12 ? ` … (${etas.size} total)` : ''}`)
+const volts = new Set(ticks.map((t) => (t as unknown[])[2]).map((v) => (v ? (v as unknown[])[2] : 'offline')))
+console.log(`shore volts seen: ${[...volts].join(' | ')}`)

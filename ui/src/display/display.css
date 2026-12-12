@@ -247,12 +247,34 @@
   top: 17px;
 }
 
-.soc.side-port :is(.flow-icon, .shore-icon) {
+.soc.side-port :is(.flow-icon, .shore) {
   margin-left: 8px;
 }
 
-.soc.side-stbd :is(.flow-icon, .shore-icon) {
+.soc.side-stbd :is(.flow-icon, .shore) {
   margin-right: 8px;
+}
+
+/* The plug, with the shore supply centered under it */
+.soc .shore {
+  display: inline-block;
+  position: relative;
+  vertical-align: top;
+  height: 47px;
+}
+
+.soc .shore-v {
+  position: absolute;
+  top: 33px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--text);
+  font-weight: 500;
+  font-size: 10px;
+  line-height: 10px;
+  letter-spacing: 0;
+  white-space: nowrap;
+  color: var(--dim);
 }
 
 .soc.offline {

@@ -249,10 +249,15 @@ function Eta({ side, text }: { side: BusName; text: string | null }) {
 }
 
 function SideHead({ side, v }: { side: BusName; v: PowerView }) {
-  // Charging or discharging, then shore power when plugged in, on the inboard
-  // side of the SOC (mirrored for starboard)
+  // Charging or discharging, then shore power when plugged in (with its
+  // voltage under the plug), on the inboard side of the SOC (mirrored for starboard)
   const flow = v.online && v.netA !== 0 && <FlowIcon charging={v.netA > 0} />;
-  const shore = v.online && v.shore && <ShoreIcon />;
+  const shore = v.online && v.shore && (
+    <span className="shore">
+      <ShoreIcon />
+      {v.shoreV != null && <span className="shore-v">{v.shoreV}V</span>}
+    </span>
+  );
   return (
     <>
       <div className={`side-label side-${side}`}>{side === "port" ? "PORT" : "STBD"}</div>

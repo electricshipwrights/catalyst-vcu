@@ -34,6 +34,8 @@ BITRATE = 250000
 ORION_PACK, ORION_LIMITS, MOTOR_STATUS = 0x6B0, 0x6B1, 0x423
 # Each side's Elcon status, by its address: port's is 0xE7, starboard's 0xE5
 ELCON_STATUS = {"can0": 0x18FF50E7, "can1": 0x18FF50E5}
+# The Elcon's slave module replying with register 0x765E, the supply: 400 on 240 V
+ELCON_SLAVE_REPLY, ELCON_LINE_240V = 0x18000001, bytes.fromhex("028C765E01900190")
 PGN_BATTERY_STATUS = 127508
 # System Time from a stand-in GPS: the display's clock while it's on the bus
 PGN_SYSTEM_TIME, TIME_SOURCE = 126992, 0x10
@@ -142,6 +144,7 @@ def demo():
                     frames.append((n2k_id(source), True, battery_status(solar / 2, tick // 10)))
                 if STEPS[step][3]:  # charger only reports on shore power
                     frames.append((ELCON_STATUS[iface], True, elcon_status(charger, 54.2)))
+                    frames.append((ELCON_SLAVE_REPLY, True, ELCON_LINE_240V))
                 if iface == "can0":  # one clock for the boat, from port's step
                     ms = STEP_CLOCK[step] + int((t % STEP_S) * 1000)
                     frames.append((n2k_id(TIME_SOURCE, PGN_SYSTEM_TIME), True, system_time(ms, tick // 10)))

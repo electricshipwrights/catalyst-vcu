@@ -25,6 +25,23 @@ pub fn is_elcon_status(id: u32) -> bool {
     id & !0xff == ELCON_STATUS_BASE && ELCON_ADDRESSES.contains(&((id & 0xff) as u8))
 }
 pub const ELCON_FLAG_INPUT_VOLTAGE: u8 = 4;
+/// The Elcon's slave module replying with a register (see ELCON.md).
+pub const ELCON_SLAVE_REPLY: u32 = 0x1800_0001;
+pub const ELCON_LINE_REGISTER: u16 = 0x765e;
+
+/// Register 0x765E as the shore supply: about 140–152 on 120 V, 400 on 240 V,
+/// 0 or 1 with no AC. Volts (120 or 240), 0 without AC, or `None` for any
+/// other frame.
+pub fn decode_shore_volts(d: &[u8]) -> Option<i32> {
+    if d.len() != 8 || d[0] != 2 || d[1] != 0x8c || u16::from_be_bytes([d[2], d[3]]) != ELCON_LINE_REGISTER {
+        return None;
+    }
+    Some(match u16::from_be_bytes([d[4], d[5]]) {
+        0 | 1 => 0,
+        v if v >= 300 => 240,
+        _ => 120,
+    })
+}
 
 fn u16be(d: &[u8], i: usize) -> f64 {
     f64::from(u16::from_be_bytes([d[i], d[i + 1]]))
@@ -154,6 +171,12 @@ mod tests {
         assert_eq!(decode_motor_status(&[0xFA, 0xFF, 0x4E, 0x14, 0, 0, 0, 0]), Some(-0.6));
         assert!(is_elcon_status(0x18FF50E7) && is_elcon_status(0x18FF50E5));
         assert!(!is_elcon_status(0x18FF50E6) && !is_elcon_status(0x1806E7F4) && !is_elcon_status(0x18000001));
+        // 18000001#028C765E00970097 (110 V), 01900190 (220 V), 00010000 (AC lost), 028C765D00007901
+        let reply = |reg: [u8; 2], v: [u8; 4]| [2, 0x8C, reg[0], reg[1], v[0], v[1], v[2], v[3]];
+        assert_eq!(decode_shore_volts(&reply([0x76, 0x5E], [0x00, 0x97, 0x00, 0x97])), Some(120));
+        assert_eq!(decode_shore_volts(&reply([0x76, 0x5E], [0x01, 0x90, 0x01, 0x90])), Some(240));
+        assert_eq!(decode_shore_volts(&reply([0x76, 0x5E], [0x00, 0x01, 0x00, 0x00])), Some(0));
+        assert_eq!(decode_shore_volts(&reply([0x76, 0x5D], [0x00, 0x00, 0x79, 0x01])), None);
     }
 
     #[test]

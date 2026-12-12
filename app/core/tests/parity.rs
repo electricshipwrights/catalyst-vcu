@@ -39,6 +39,7 @@ fn view_json(v: Option<PowerView>) -> Value {
         Some(v) => serde_json::json!([
             v.soc,
             v.shore,
+            v.shore_v,
             v.solar_a,
             v.in_a,
             v.out_a,

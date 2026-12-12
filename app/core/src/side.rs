@@ -31,6 +31,9 @@ pub struct Live {
     pub limits: Option<OrionLimits>,
     pub currents: Currents,
     pub shore: bool,
+    /// The shore supply from the charger: 120 or 240 V; `None` when it's
+    /// silent or has no AC.
+    pub shore_v: Option<i32>,
     /// MPPTs 1–4: current from each one allocated to this side, `None` for the rest.
     pub mppt_a: [Option<f64>; 4],
     /// How many MPPTs are allocated to this side, reporting or not.
@@ -67,6 +70,7 @@ struct Raw {
     solar: Vec<(u8, Stamped<f64>)>,
     motor: Option<Stamped<f64>>,
     charger: Option<Stamped<ElconStatus>>,
+    line: Option<Stamped<i32>>,
     house: Option<Stamped<f64>>,
     heater: Option<Stamped<f64>>,
     inverter: Option<Stamped<f64>>,
@@ -121,6 +125,10 @@ impl Raw {
             };
             self.charger = Some(Stamped { value: c, at });
             self.sample_house(at);
+        } else if ext && id == ELCON_SLAVE_REPLY {
+            if let Some(v) = decode_shore_volts(data) {
+                self.line = Some(Stamped { value: v, at });
+            }
         } else if ext && n2k_pgn(id) == PGN_BATTERY_STATUS && MPPT_SOURCES.contains(&n2k_source(id))
         {
             let Some(a) = decode_battery_status(data).and_then(|b| b.a) else {
@@ -181,6 +189,7 @@ impl Raw {
                 inverter_a: fresh(&self.inverter, now, DEVICE_STALE_MS),
             },
             shore: charger.is_some_and(|c| c.flags & ELCON_FLAG_INPUT_VOLTAGE == 0),
+            shore_v: fresh(&self.line, now, CHARGER_STALE_MS).filter(|&v| v > 0),
             mppt_a: MPPT_SOURCES.map(|src| {
                 if !self.mine(src) {
                     return None;

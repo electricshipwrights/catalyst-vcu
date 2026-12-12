@@ -19,6 +19,8 @@ import {
   PGN_SYSTEM_TIME,
   decodeSystemTime,
   decodeElconInternal,
+  decodeShoreVolts,
+  ELCON_LINE_REGISTER,
   isElconCommand,
   isElconInternal,
   isElconStatus,
@@ -44,7 +46,7 @@ export function describe(f: Omit<Frame, 't'>): { name: string; value: string } {
     const reg = (r: number) => r.toString(16).toUpperCase()
     const value =
       x.kind === 'read' ? `read ${x.registers.map(reg).join(' ')}`
-      : x.kind === 'value' ? `${reg(x.register)} = ${x.hi} ${x.lo}${x.register === 0x765e ? (x.hi >= 300 ? ' (220 V)' : x.hi > 1 ? ' (110 V)' : ' (no AC)') : ''}`
+      : x.kind === 'value' ? `${reg(x.register)} = ${x.hi} ${x.lo}${x.register === ELCON_LINE_REGISTER ? ` (${decodeShoreVolts(f.data) || 'no'} V AC)` : ''}`
       : x.kind === 'mode' ? `mode ${reg(x.hi).padStart(4, '0')}${reg(x.lo).padStart(4, '0')}`
       : ''
     return { name: `Elcon internal (${from})`, value }

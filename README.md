@@ -56,23 +56,22 @@ The **RANGE** view (button B) projects both sides' SOC every 5 minutes at a spee
 - **One motor alone:** the range view assumes one motor needs the boat's whole propulsion power to hold a speed, on the same curve, ignoring the idle propeller's drag. A real single-motor speed would check it.
 - **House loads when a side empties:** the range view assumes they stop with it. Is the 12 V house system fed from one side, both, or switchable?
 - **MPPT allocation:** how the gateway will split the MPPTs between the sides. The range view holds the current split.
-- **Shore supply:** the 3D model shows a 30 A and a 50 A inlet. We assume both chargers run from the 50 A inlet at their full 80 A each, with the 30 A one (120 V, 3.6 kW) as a fallback for docks without 50 A, shared between them (about 33 A each). The bench's **shore inlet** toggle picks between them in the sim; the display uses each charger's measured current either way. The chargers are assumed to be on their side's BMS bus (CAN3 port, CAN2 starboard).
+- **Shore supply:** the 3D model shows a 30 A and a 50 A inlet. We assume both chargers run from the 50 A inlet at their full 80 A each, with the 30 A one (120 V, 3.6 kW) as a fallback for docks without 50 A, shared between them (about 33 A each). The bench's **shore inlet** toggle picks between them in the sim; the display uses each charger's measured current either way. The chargers are on their side's bus with its BMS (CAN4 port, CAN5 starboard), and each reports which supply it's on: the display shows 120V or 240V under the plug.
 - **Where charging stops:** does the Orion charge to 100%, or stop lower? Time to full assumes 100%.
 - **House loads on shore power:** do the inverter and heater run from shore AC or from the batteries while plugged in?
 - **Board clock:** the CoreMP135 has a BM8563 RTC, but the spike found it reading Jan 1 at boot. Check for a backup cell and `/dev/rtc0`; otherwise set the time from NTP over Ethernet. The range view's times, window and sun depend on it, unless NMEA 2000 System Time is on the bus, which the display uses instead.
 
 ### CAN buses
 
-The gateway (which made the Oct 6 log) has one bus per device group:
+The gateway has one bus per side, as wired for its Dec 10–11 logs:
 
 | Bus | What's on it |
 |---|---|
 | CAN1 | Reserved for loading new gateway firmware |
-| CAN2 | Starboard BMS (and charger, assumed) |
-| CAN3 | Port BMS (and charger, assumed) |
-| CAN4 | Port motor controller |
-| CAN5 | Starboard motor controller, throttle/helm station |
-| CAN6 | NMEA 2000, including all four MPPTs |
+| CAN2, CAN3 | Unused (silent in the Dec 10–11 logs) |
+| CAN4 | Port: BMS, charger (Elcon 0xE7), motor controller |
+| CAN5 | Starboard: BMS, charger (Elcon 0xE5), motor controller, throttle/helm station |
+| CAN6 | NMEA 2000, including all four MPPTs (expected; silent in the Dec 10–11 logs) |
 
 The CoreMP135 has only two CAN ports, so the display takes the gateway's raw CAN frames over Ethernet instead (a PCAN-Router Pro FD broadcasting cannelloni UDP; firmware in `pcan-can-eth-gateway-main/`). Both displays in the browser already work this way; the board app still reads `can0`/`can1`. See [GATEWAY.md](GATEWAY.md).
 

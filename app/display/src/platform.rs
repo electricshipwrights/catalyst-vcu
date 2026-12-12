@@ -59,6 +59,7 @@ fn sample(soc: i32, mppt: [f32; 4], charger: i32, house: [i32; 3], propulsion: i
         online: true,
         soc,
         shore: charger >= 0,
+        shore_v: if charger >= 0 { 240 } else { 0 },
         solar_a: solar,
         mppt_a: Rc::new(slint::VecModel::from(mppt.to_vec())).into(),
         charger_a: charger,
