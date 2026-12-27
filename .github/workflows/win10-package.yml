@@ -1,0 +1,61 @@
+# Builds the zero-install portable Windows 10 package (catalyst-vcu-win10.zip)
+# with bundled Node.js, HTTP + WebSocket + UDP router server, React + Slint WASM UI,
+# sample replay logs, and .bat launchers.
+name: Windows 10 package
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'ui/**'
+      - '.github/workflows/win10-package.yml'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+      # Must match wasm-bindgen in app/Cargo.lock
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.129
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+
+      - name: Test
+        working-directory: app
+        run: cargo test -p vcu-core
+
+      - name: Build & package
+        working-directory: ui
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:wasm
+          pnpm build
+          node scripts/package-win10.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catalyst-vcu-win10
+          path: catalyst-vcu-win10.zip
