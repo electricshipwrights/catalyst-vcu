@@ -12,6 +12,7 @@ pub mod power;
 pub mod protocol;
 pub mod range;
 pub mod side;
+pub mod soc;
 pub mod sun;
 
 pub use autoscale::AutoScale;
@@ -19,6 +20,7 @@ pub use clock::BoatClock;
 pub use gateway::SideName;
 pub use power::{Eta, PowerView, Smoothing, power_view};
 pub use side::{Currents, Live, Reading, Side};
+pub use soc::SocEstimator;
 
 /// JavaScript's `Math.round`: halves round up (-2.5 → -2), unlike `f64::round`.
 pub(crate) fn js_round(x: f64) -> f64 {

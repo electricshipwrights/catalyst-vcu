@@ -8,6 +8,8 @@ import { Palette, Prefs, Fonts, Label } from "theme.slint";
 export struct SideView {
     online: bool,
     soc: int,
+    // Raw BMS-reported SOC, for showing divergence from our coulomb count
+    bms-soc: int,
     shore: bool,
     // The shore supply, 120 or 240 V; 0 when unknown
     shore-v: int,
@@ -369,16 +371,28 @@ export component PowerPage {
     width: 320px;
     height: 240px;
 
-    Label {
+    port-label := Label {
         x: 10px;
         y: 31px;
         text: "PORT";
     }
 
-    Label {
+    if root.port.online && abs(root.port.soc - root.port.bms-soc) >= 2: Label {
+        x: port-label.x + port-label.width + 8px;
+        y: 31px;
+        text: "BMS " + root.port.bms-soc + "%";
+    }
+
+    stbd-label := Label {
         x: 310px - self.width;
         y: 31px;
         text: "STBD";
+    }
+
+    if root.stbd.online && abs(root.stbd.soc - root.stbd.bms-soc) >= 2: Label {
+        x: stbd-label.x - 8px - self.width;
+        y: 31px;
+        text: "BMS " + root.stbd.bms-soc + "%";
     }
 
     Soc {

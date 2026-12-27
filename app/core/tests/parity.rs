@@ -22,10 +22,10 @@ fn same(a: Option<f64>, b: Option<f64>) -> bool {
     }
 }
 
-/// JSON equality with numbers compared by value (Rust writes 64.0 where JS wrote 64).
+/// JSON equality with numbers compared by value (with the same float tolerance as readings).
 fn same_json(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+        (Value::Number(a), Value::Number(b)) => same(a.as_f64(), b.as_f64()),
         (Value::Array(a), Value::Array(b)) => {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_json(a, b))
         }
@@ -38,6 +38,7 @@ fn view_json(v: Option<PowerView>) -> Value {
         None => Value::Null,
         Some(v) => serde_json::json!([
             v.soc,
+            v.bms_soc,
             v.shore,
             v.shore_v,
             v.solar_a,

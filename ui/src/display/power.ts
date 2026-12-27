@@ -14,7 +14,10 @@ export type PowerView =
   | { online: false }
   | {
       online: true
+      // Coulomb-counted SOC estimate (0–100%)
       soc: number
+      // Raw BMS-reported SOC (0–100%)
+      bmsSoc: number
       shore: boolean
       // 120 or 240 on shore power when the charger says; null otherwise
       shoreV: number | null
@@ -78,6 +81,7 @@ export function powerView(r: SideReading, smoothing: Smoothing): PowerView {
   return {
     online: true,
     soc: r.soc,
+    bmsSoc: r.bmsSoc,
     shore: r.shore,
     shoreV: r.shore ? r.shoreV : null,
     solarA: Math.round(solar),

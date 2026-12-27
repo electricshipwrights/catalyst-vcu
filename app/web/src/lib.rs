@@ -21,10 +21,11 @@ use vcu_display::slint::platform::software_renderer::{
 };
 use vcu_display::slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use vcu_display::slint::{self, ComponentHandle, LogicalPosition, PhysicalSize, Timer, TimerMode};
+use vcu_display::vcu_core::SideName;
 use vcu_display::vcu_core::gateway::decode_cannelloni;
 use vcu_display::{
     Display, HEIGHT, Palette, Prefs, Settings, Sides, WIDTH, drive, input_name, parse_input,
-    parse_smoothing, parse_theme, theme_name,
+    parse_smoothing, parse_soc, parse_theme, theme_name,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::{Clamped, JsCast};
@@ -44,8 +45,37 @@ fn wall() -> (f64, f64) {
     (date.get_time(), -date.get_timezone_offset())
 }
 
-/// Follows the bench's settings, which it writes to localStorage.
-fn watch_settings(ui: &Display, settings: Rc<Settings>) -> Timer {
+fn side_key(side: SideName) -> &'static str {
+    match side {
+        SideName::Port => "port",
+        SideName::Stbd => "stbd",
+    }
+}
+
+fn load_soc_from_storage(sides: &mut Sides) {
+    let Ok(Some(storage)) = window().local_storage() else {
+        return;
+    };
+    for side in [SideName::Port, SideName::Stbd] {
+        let key = format!("vcu.soc.{}", side_key(side));
+        if let Some(soc) = storage
+            .get_item(&key)
+            .ok()
+            .flatten()
+            .and_then(|v| parse_soc(&v))
+        {
+            sides.side_mut(side).reset_soc(soc);
+        }
+    }
+}
+
+/// Follows the bench's settings and manual SOC anchor tokens in localStorage.
+fn watch_settings(
+    ui: &Display,
+    settings: Rc<Settings>,
+    sides: Rc<RefCell<Sides>>,
+    seen_anchors: Rc<RefCell<[Option<String>; 2]>>,
+) -> Timer {
     let weak = ui.as_weak();
     let apply = move || {
         let (Some(ui), Ok(Some(storage))) = (weak.upgrade(), window().local_storage()) else {
@@ -75,7 +105,21 @@ fn watch_settings(ui: &Display, settings: Rc<Settings>) -> Timer {
         {
             settings.smoothing.set(s);
         }
-
+        let mut seen = seen_anchors.borrow_mut();
+        for side in [SideName::Port, SideName::Stbd] {
+            let key = format!("vcu.socAnchor.{}", side_key(side));
+            let token = storage.get_item(&key).ok().flatten();
+            if token.is_some() && token != seen[side as usize] {
+                if let Some(soc) = token
+                    .as_deref()
+                    .and_then(|t| t.split_once(':'))
+                    .and_then(|(_, v)| parse_soc(v))
+                {
+                    sides.borrow_mut().side_mut(side).reset_soc(soc);
+                }
+                seen[side as usize] = token;
+            }
+        }
     };
     apply();
     let timer = Timer::default();
@@ -236,11 +280,39 @@ pub fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
 
     let ui = Display::new().map_err(|e| err(&e))?;
     let sides = SIDES.with(Rc::clone);
+    load_soc_from_storage(&mut sides.borrow_mut());
+    let seen_anchors: Rc<RefCell<[Option<String>; 2]>> = Rc::new(RefCell::new([
+        crate::window()
+            .local_storage()
+            .ok()
+            .flatten()
+            .and_then(|s| s.get_item("vcu.socAnchor.port").ok().flatten()),
+        crate::window()
+            .local_storage()
+            .ok()
+            .flatten()
+            .and_then(|s| s.get_item("vcu.socAnchor.stbd").ok().flatten()),
+    ]));
     let settings = Rc::new(Settings::default());
-    let watcher = watch_settings(&ui, settings.clone());
+    let watcher = watch_settings(&ui, settings.clone(), sides.clone(), seen_anchors.clone());
     ui.on_theme_selected(|theme| save_setting("vcu.theme", theme_name(theme)));
     ui.on_input_selected(|input| save_setting("vcu.input", input_name(input)));
-    let driver = drive(&ui, sides, settings, now_ms, wall);
+    let save_soc = {
+        let seen_anchors = seen_anchors.clone();
+        Rc::new(move |side: SideName, soc: f64, manual: bool| {
+            let key = format!("vcu.soc.{}", side_key(side));
+            let val = format!("{soc:.2}");
+            if let Ok(Some(storage)) = crate::window().local_storage() {
+                let _ = storage.set_item(&key, &val);
+            }
+            if manual {
+                let token = format!("{}:{val}", js_sys::Date::now() as u64);
+                seen_anchors.borrow_mut()[side as usize] = Some(token.clone());
+                save_setting(&format!("vcu.socAnchor.{}", side_key(side)), &token);
+            }
+        })
+    };
+    let driver = drive(&ui, sides, settings, now_ms, wall, save_soc);
     ui.show().map_err(|e| err(&e))?;
     listen_for_pointer(&canvas, window.clone())?;
     UI.with(|u| *u.borrow_mut() = Some(ui.as_weak()));

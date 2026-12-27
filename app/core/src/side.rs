@@ -4,6 +4,7 @@
 use crate::filters::{EtaHold, StepFilter};
 use crate::gateway::{Allocation, DEFAULT_ALLOCATION, MPPT_ALLOCATION, SideName, decode_allocation};
 use crate::protocol::*;
+use crate::soc::SocEstimator;
 
 const BMS_STALE_MS: f64 = 2000.0;
 const DEVICE_STALE_MS: f64 = 5000.0;
@@ -25,7 +26,12 @@ pub struct Currents {
 /// A side with a live BMS.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Live {
+    /// Coulomb-counted SOC estimate (0–100%).
     pub soc: f64,
+    /// Raw BMS-reported SOC (0–100%).
+    pub bms_soc: f64,
+    /// Cumulative Ah discharged since seed/reset (+ discharged, − charged).
+    pub soc_ah: f64,
     pub pack_v: f64,
     pub pack_a: f64,
     pub limits: Option<OrionLimits>,
@@ -66,6 +72,7 @@ struct Raw {
     allocation: Option<Allocation>,
     pack: Option<Stamped<OrionPack>>,
     limits: Option<Stamped<OrionLimits>>,
+    soc_est: SocEstimator,
     /// Per MPPT source address, in first-seen order like the prototype's Map.
     solar: Vec<(u8, Stamped<f64>)>,
     motor: Option<Stamped<f64>>,
@@ -109,6 +116,7 @@ impl Raw {
     fn ingest(&mut self, id: u32, ext: bool, data: &[u8], at: f64) {
         if !ext && id == ORION_PACK {
             if let Some(p) = decode_orion_pack(data) {
+                self.soc_est.update(p.pack_a, p.pack_v, p.soc, at);
                 self.pack = Some(Stamped { value: p, at });
             }
         } else if !ext && id == ORION_LIMITS {
@@ -176,7 +184,9 @@ impl Raw {
             .max(0.0),
         };
         Some(Live {
-            soc: pack.soc,
+            soc: self.soc_est.soc().unwrap_or(pack.soc),
+            bms_soc: pack.soc,
+            soc_ah: self.soc_est.net_ah(),
             pack_v: pack.pack_v,
             pack_a: pack.pack_a,
             limits: fresh(&self.limits, now, BMS_STALE_MS),
@@ -226,6 +236,21 @@ impl Side {
 
     pub fn ingest(&mut self, id: u32, ext: bool, data: &[u8], at: f64) {
         self.raw.ingest(id, ext, data, at);
+    }
+
+    /// Explicitly re-anchor the coulomb-counted SOC estimate (0–100%).
+    pub fn reset_soc(&mut self, soc: f64) {
+        self.raw.soc_est.reset(soc);
+    }
+
+    /// Current coulomb-counted SOC estimate, even while the BMS is offline.
+    pub fn soc_est(&self) -> Option<f64> {
+        self.raw.soc_est.soc()
+    }
+
+    /// Latest raw BMS-reported SOC, if seen.
+    pub fn bms_soc(&self) -> Option<f64> {
+        self.raw.soc_est.bms_soc()
     }
 
     /// `None` while the BMS is silent.

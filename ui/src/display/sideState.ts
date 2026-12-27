@@ -25,6 +25,7 @@ import {
   type OrionLimits,
   type OrionPack,
 } from '../../shared/protocol'
+import { SocEstimator } from './soc'
 
 const BMS_STALE_MS = 2000
 const DEVICE_STALE_MS = 5000
@@ -43,7 +44,12 @@ export type Currents = {
 
 export type Live = Currents & {
   online: true
+  // Coulomb-counted SOC estimate (0–100%)
   soc: number
+  // Raw BMS-reported SOC (0–100%)
+  bmsSoc: number
+  // Cumulative Ah discharged since seed/reset (+ discharged, − charged)
+  socAh: number
   packV: number
   packA: number
   limits: OrionLimits | null
@@ -64,6 +70,7 @@ export type Raw = {
   allocation: Bank[] | null
   pack: Stamped<OrionPack> | null
   limits: Stamped<OrionLimits> | null
+  socEst: SocEstimator
   solar: Map<number, Stamped<{ a: number }>>
   motor: Stamped<{ a: number }> | null
   charger: Stamped<ElconStatus> | null
@@ -78,6 +85,7 @@ export const emptyRaw = (side: BusName): Raw => ({
   allocation: null,
   pack: null,
   limits: null,
+  socEst: new SocEstimator(),
   solar: new Map(),
   motor: null,
   charger: null,
@@ -110,7 +118,10 @@ function sampleHouse(raw: Raw, at: number) {
 export function ingest(raw: Raw, f: Omit<Frame, 't'>, at: number) {
   if (!f.ext && f.id === ORION_PACK) {
     const p = decodeOrionPack(f.data)
-    if (p) raw.pack = { ...p, at }
+    if (p) {
+      raw.socEst.update(p.packA, p.packV, p.soc, at)
+      raw.pack = { ...p, at }
+    }
   } else if (!f.ext && f.id === ORION_LIMITS) {
     const l = decodeOrionLimits(f.data)
     if (l) raw.limits = { ...l, at }
@@ -157,7 +168,9 @@ export function read(raw: Raw, now: number): Live | { online: false } {
       : Math.max(0, (solarA ?? 0) + (chargerA ?? 0) + pack.packA - (propulsionA ?? 0))
   return {
     online: true,
-    soc: pack.soc,
+    soc: raw.socEst.soc() ?? pack.soc,
+    bmsSoc: pack.soc,
+    socAh: raw.socEst.netAh(),
     packV: pack.packV,
     packA: pack.packA,
     limits: fresh(raw.limits, now, BMS_STALE_MS),

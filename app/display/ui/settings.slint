@@ -1,16 +1,26 @@
 // Port of ui/src/display/SettingsPage.tsx: the settings view (button C),
-// groups of large touch targets with the active one filled like the nav.
+// groups of large touch targets with the active one filled like the nav,
+// plus manual SOC re-anchoring for each side's coulomb counter.
 
 import { Palette, Prefs, Label } from "theme.slint";
 
-// A labelled row of options. Positioned at the label's top; 64px tall.
+// Current coulomb-counted SOC and latest BMS SOC for one side, shown on the
+// settings view even while the BMS is silent.
+export struct SocAnchor {
+    has-soc: bool,
+    soc: int,
+    has-bms: bool,
+    bms-soc: int,
+}
+
+// A labelled row of options. Positioned at the label's top; 50px tall.
 component Choice {
     in property <string> label;
     in property <[string]> options;
     in property <int> selected;
     callback chosen(int);
     width: 300px;
-    height: 64px;
+    height: 50px;
 
     property <length> gap: 8px;
     property <length> option-w: (self.width - (root.options.length - 1) * self.gap) / root.options.length;
@@ -23,18 +33,18 @@ component Choice {
 
     for name[i] in root.options: Rectangle {
         x: i * (root.option-w + root.gap);
-        y: 20px;
+        y: 16px;
         width: root.option-w;
-        height: 44px;
+        height: 34px;
         background: i == root.selected ? Palette.track : transparent;
         border-width: i == root.selected ? 0 : 1px;
         border-color: Palette.edge;
 
         Text {
             text: name;
-            font-size: 13px;
+            font-size: 12px;
             font-weight: 600;
-            letter-spacing: 0.65px;
+            letter-spacing: 0.6px;
             color: i == root.selected ? Palette.ink : Palette.dim;
         }
 
@@ -46,16 +56,153 @@ component Choice {
     }
 }
 
+// One side's SOC anchor controls: − / + in 1% steps, 100%, and sync to BMS.
+component SocControl {
+    in property <string> label;
+    in property <SocAnchor> anchor;
+    callback step(int);
+    callback set-full();
+    callback sync-bms();
+    width: 146px;
+    height: 72px;
+
+    // Step down (−1%)
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 36px;
+        height: 34px;
+        border-width: 1px;
+        border-color: Palette.edge;
+
+        Text {
+            text: "−";
+            font-size: 16px;
+            font-weight: 600;
+            color: root.anchor.has-soc ? Palette.ink : Palette.dim;
+        }
+
+        TouchArea {
+            enabled: root.anchor.has-soc;
+            clicked => {
+                root.step(-1);
+            }
+        }
+    }
+
+    // Side name and current estimated SOC
+    Rectangle {
+        x: 36px;
+        y: 0;
+        width: 74px;
+        height: 34px;
+
+        Label {
+            x: (parent.width - self.width) / 2;
+            y: 1px;
+            text: root.label;
+        }
+
+        Text {
+            x: (parent.width - self.width) / 2;
+            y: 14px;
+            text: root.anchor.has-soc ? root.anchor.soc + "%" : "--";
+            font-size: 15px;
+            font-weight: 600;
+            color: root.anchor.has-soc ? Palette.ink : Palette.dim;
+        }
+    }
+
+    // Step up (+1%)
+    Rectangle {
+        x: 110px;
+        y: 0;
+        width: 36px;
+        height: 34px;
+        border-width: 1px;
+        border-color: Palette.edge;
+
+        Text {
+            text: "+";
+            font-size: 16px;
+            font-weight: 600;
+            color: root.anchor.has-soc ? Palette.ink : Palette.dim;
+        }
+
+        TouchArea {
+            enabled: root.anchor.has-soc;
+            clicked => {
+                root.step(1);
+            }
+        }
+    }
+
+    // Anchor to 100%
+    Rectangle {
+        x: 0;
+        y: 40px;
+        width: 70px;
+        height: 32px;
+        border-width: 1px;
+        border-color: Palette.edge;
+
+        Text {
+            text: "100%";
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            color: Palette.ink;
+        }
+
+        TouchArea {
+            clicked => {
+                root.set-full();
+            }
+        }
+    }
+
+    // Sync to current BMS SOC
+    Rectangle {
+        x: 76px;
+        y: 40px;
+        width: 70px;
+        height: 32px;
+        border-width: 1px;
+        border-color: Palette.edge;
+
+        Text {
+            text: root.anchor.has-bms ? "BMS " + root.anchor.bms-soc + "%" : "BMS";
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            color: root.anchor.has-bms ? Palette.ink : Palette.dim;
+        }
+
+        TouchArea {
+            enabled: root.anchor.has-bms;
+            clicked => {
+                root.sync-bms();
+            }
+        }
+    }
+}
+
 export component SettingsPage {
+    in property <SocAnchor> port-soc;
+    in property <SocAnchor> stbd-soc;
     // A setting was picked here, for saving
     callback theme-selected(int);
     callback input-selected(int);
+    // Manual SOC re-anchoring: side 0 port, 1 starboard
+    callback soc-step(int, int);
+    callback soc-set(int, int);
+    callback soc-sync-bms(int);
     width: 320px;
     height: 240px;
 
     Choice {
         x: 10px;
-        y: 30px;
+        y: 28px;
         label: "THEME";
         options: ["DARK", "LIGHT", "NIGHT"];
         selected: Palette.theme;
@@ -67,13 +214,51 @@ export component SettingsPage {
 
     Choice {
         x: 10px;
-        y: 108px;
+        y: 86px;
         label: "INPUT";
         options: ["PER SOURCE", "COMBINED"];
         selected: Prefs.input;
         chosen(i) => {
             Prefs.input = i;
             root.input-selected(i);
+        }
+    }
+
+    Label {
+        x: 10px;
+        y: 145px;
+        text: "SOC ANCHOR";
+    }
+
+    SocControl {
+        x: 10px;
+        y: 160px;
+        label: "PORT";
+        anchor: root.port-soc;
+        step(d) => {
+            root.soc-step(0, d);
+        }
+        set-full => {
+            root.soc-set(0, 100);
+        }
+        sync-bms => {
+            root.soc-sync-bms(0);
+        }
+    }
+
+    SocControl {
+        x: 164px;
+        y: 160px;
+        label: "STBD";
+        anchor: root.stbd-soc;
+        step(d) => {
+            root.soc-step(1, d);
+        }
+        set-full => {
+            root.soc-set(1, 100);
+        }
+        sync-bms => {
+            root.soc-sync-bms(1);
         }
     }
 }
