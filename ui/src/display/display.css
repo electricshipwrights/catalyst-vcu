@@ -124,14 +124,14 @@
 
 /* Settings: groups of large touch targets, the active one filled like the nav */
 .page.settings {
-  padding: 8px 10px 0;
+  padding: 6px 10px 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
 }
 
 .settings-label {
-  margin-bottom: 6px;
+  margin-bottom: 2px;
   color: var(--dim);
 }
 
@@ -143,12 +143,12 @@
 .options button {
   all: unset;
   box-sizing: border-box;
-  height: 44px;
+  height: 34px;
   display: grid;
   place-items: center;
   border: 1px solid var(--edge);
   color: var(--dim);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.05em;
   cursor: pointer;
@@ -158,6 +158,84 @@
   background: var(--track);
   border-color: var(--track);
   color: var(--ink);
+}
+
+/* SOC anchor controls: two side-by-side blocks matching the Slint layout */
+.soc-anchors {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.soc-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.soc-step-row {
+  display: grid;
+  grid-template-columns: 36px 1fr 36px;
+  height: 34px;
+}
+
+.soc-control button {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.soc-control button:disabled {
+  color: var(--dim);
+  cursor: default;
+}
+
+.soc-step {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.soc-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.soc-side {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 12px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+
+.soc-val {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ink);
+}
+
+.soc-val.dim {
+  color: var(--dim);
+}
+
+.soc-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  height: 32px;
+}
+
+.soc-actions button {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
 }
 
 /* Top bar: one label per hardware button (above the screen when the board
@@ -199,7 +277,7 @@
   top: 30px;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   color: var(--dim);
 }
 

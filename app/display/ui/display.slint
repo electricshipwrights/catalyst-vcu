@@ -5,9 +5,9 @@
 import { Palette, Prefs, Fonts, Label } from "theme.slint";
 import { PowerPage, SideView } from "power.slint";
 import { RangePage, RangeData, RangeTick } from "range.slint";
-import { SettingsPage } from "settings.slint";
+import { SettingsPage, SocAnchor } from "settings.slint";
 
-export { Palette, Prefs, SideView, RangeData, RangeTick }
+export { Palette, Prefs, SideView, RangeData, RangeTick, SocAnchor }
 
 export component Display inherits Window {
     width: 320px;
@@ -20,6 +20,8 @@ export component Display inherits Window {
     // The load bar's full scale (vcu_core::AutoScale)
     in property <int> scale-max: 100;
     in property <RangeData> range;
+    in property <SocAnchor> port-soc;
+    in property <SocAnchor> stbd-soc;
     in-out property <int> page: 0;
     // The range view's controls: a speed step (−1 or 1), back to following
     // the boat, and a window (0 today, 1 24 hours)
@@ -30,6 +32,10 @@ export component Display inherits Window {
     // 1 light, 2 night; input 0 per source, 1 combined
     callback theme-selected(int);
     callback input-selected(int);
+    // Manual SOC re-anchoring on the settings view: side 0 port, 1 starboard
+    callback soc-step(int, int);
+    callback soc-set(int, int);
+    callback soc-sync-bms(int);
 
     property <[string]> titles: ["POWER", "RANGE", "SETTINGS"];
     property <length> bar-height: 21px;
@@ -73,11 +79,22 @@ export component Display inherits Window {
     }
 
     if root.page == 2: SettingsPage {
+        port-soc: root.port-soc;
+        stbd-soc: root.stbd-soc;
         theme-selected(theme) => {
             root.theme-selected(theme);
         }
         input-selected(input) => {
             root.input-selected(input);
+        }
+        soc-step(side, delta) => {
+            root.soc-step(side, delta);
+        }
+        soc-set(side, pct) => {
+            root.soc-set(side, pct);
+        }
+        soc-sync-bms(side) => {
+            root.soc-sync-bms(side);
         }
     }
 

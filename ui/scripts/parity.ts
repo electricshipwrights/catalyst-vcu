@@ -152,7 +152,7 @@ function tick(now: number): SideReading {
 
 const view = (v: PowerView) =>
   v.online
-    ? [v.soc, v.shore, v.shoreV, v.solarA, v.inA, v.outA, v.propulsionA, v.netA, v.eta, v.mpptA, v.chargerA, v.baseA, v.heaterA, v.inverterA]
+    ? [v.soc, v.bmsSoc, v.shore, v.shoreV, v.solarA, v.inA, v.outA, v.propulsionA, v.netA, v.eta, v.mpptA, v.chargerA, v.baseA, v.heaterA, v.inverterA]
     : null
 
 // The load scale, from this side alone
@@ -232,8 +232,8 @@ const rangeOut = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 writeFileSync(rangeOut, JSON.stringify({ cases: rangeCases, speeds }, null, 1))
 console.log(`${rangeCases.length} range cases → ${path.relative(process.cwd(), rangeOut)}`)
 
-const etas = new Set(ticks.flatMap((t) => [(t as unknown[])[2], (t as unknown[])[3]]).map((v) => (v ? (v as unknown[])[8] : "offline")))
+const etas = new Set(ticks.flatMap((t) => [(t as unknown[])[2], (t as unknown[])[3]]).map((v) => (v ? (v as unknown[])[9] : "offline")))
 console.log(`${frames.length} frames, ${ticks.length} ticks → ${path.relative(process.cwd(), out)}`)
 console.log(`eta values seen: ${[...etas].slice(0, 12).join(' | ')}${etas.size > 12 ? ` … (${etas.size} total)` : ''}`)
-const volts = new Set(ticks.map((t) => (t as unknown[])[2]).map((v) => (v ? (v as unknown[])[2] : 'offline')))
+const volts = new Set(ticks.map((t) => (t as unknown[])[2]).map((v) => (v ? (v as unknown[])[3] : 'offline')))
 console.log(`shore volts seen: ${[...volts].join(' | ')}`)

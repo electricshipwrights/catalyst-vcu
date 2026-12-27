@@ -258,9 +258,16 @@ function SideHead({ side, v }: { side: BusName; v: PowerView }) {
       {v.shoreV != null && <span className="shore-v">{v.shoreV}V</span>}
     </span>
   );
+  const bms = v.online && Math.abs(Math.round(v.soc) - Math.round(v.bmsSoc)) >= 2 && (
+    <span className="bms-soc">BMS {Math.round(v.bmsSoc)}%</span>
+  );
   return (
     <>
-      <div className={`side-label side-${side}`}>{side === "port" ? "PORT" : "STBD"}</div>
+      <div className={`side-label side-${side}`}>
+        {side === "stbd" && bms}
+        <span>{side === "port" ? "PORT" : "STBD"}</span>
+        {side === "port" && bms}
+      </div>
       <div className={`soc side-${side} ${v.online ? "" : "offline"}`}>
         {side === "stbd" && shore}
         {side === "stbd" && flow}

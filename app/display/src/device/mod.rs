@@ -7,6 +7,8 @@
 //!   VCU_SETTINGS       settings file (default /etc/vcu/display.conf), lines like
 //!                      `theme=night`, `input=combined` and `smoothing=instant`,
 //!                      re-read when changed
+//!   VCU_STATE          persisted coulomb-counted SOC (default /etc/vcu/soc.state),
+//!                      lines like `port=72.34` and `stbd=74.10`
 //!   VCU_ROTATE         180 (default: the board is mounted upside down, so the
 //!                      A/B/C buttons are above the screen) or 0
 //!   VCU_TOUCH*         see touch.rs
@@ -26,9 +28,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, Rgb565Pixel};
 use slint::{ComponentHandle, PhysicalSize, Timer, TimerMode};
+use vcu_display::vcu_core::SideName;
 use vcu_display::{
     Display, Palette, Prefs, Settings, Sides, drive, input_name, parse_input, parse_smoothing,
-    parse_theme, theme_name,
+    parse_soc, parse_theme, theme_name,
 };
 
 use crate::platform::{now_ms, slint_error};
@@ -45,6 +48,67 @@ fn env_or(name: &str, default: &str) -> String {
 
 fn settings_path() -> String {
     env_or("VCU_SETTINGS", "/etc/vcu/display.conf")
+}
+
+fn state_path() -> String {
+    env_or("VCU_STATE", "/etc/vcu/soc.state")
+}
+
+fn side_key(side: SideName) -> &'static str {
+    match side {
+        SideName::Port => "port",
+        SideName::Stbd => "stbd",
+    }
+}
+
+/// Loads persisted coulomb-counted SOC from `VCU_STATE` into `sides`.
+fn load_soc_state(sides: &mut Sides) {
+    let path = state_path();
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    for line in text.lines() {
+        match line.split_once('=') {
+            Some(("port", v)) => {
+                if let Some(soc) = parse_soc(v) {
+                    sides.port.reset_soc(soc);
+                    eprintln!("soc: restored port={soc:.2}% from {path}");
+                }
+            }
+            Some(("stbd", v)) => {
+                if let Some(soc) = parse_soc(v) {
+                    sides.stbd.reset_soc(soc);
+                    eprintln!("soc: restored stbd={soc:.2}% from {path}");
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Atomically persists one side's coulomb-counted SOC in `VCU_STATE`.
+fn save_soc_state(side: SideName, soc: f64, manual: bool) {
+    let path = state_path();
+    let key = side_key(side);
+    let value = format!("{soc:.2}");
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut lines: Vec<String> = text
+        .lines()
+        .filter(|l| l.split_once('=').map(|(k, _)| k) != Some(key))
+        .map(str::to_string)
+        .collect();
+    lines.push(format!("{key}={value}"));
+    let tmp = format!("{path}.tmp");
+    let saved = std::path::Path::new(&path)
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|_| std::fs::write(&tmp, lines.join("\n") + "\n"))
+        .and_then(|_| std::fs::rename(&tmp, &path));
+    match saved {
+        Ok(()) if manual => eprintln!("soc: anchored {key}={value}% in {path}"),
+        Ok(()) => {}
+        Err(e) => eprintln!("soc: can't save {path}: {e}"),
+    }
 }
 
 /// Sets `key=value` in the settings file, keeping its other lines.
@@ -151,11 +215,19 @@ pub fn run(window: &Rc<MinimalSoftwareWindow>, ui: &Display) -> Result<(), Box<d
         .ok();
 
     let sides = Rc::new(RefCell::new(Sides::default()));
+    load_soc_state(&mut sides.borrow_mut());
     let settings = Rc::new(Settings::default());
     let _settings = watch_settings(ui, settings.clone());
     ui.on_theme_selected(|theme| save_setting("theme", theme_name(theme)));
     ui.on_input_selected(|input| save_setting("input", input_name(input)));
-    let _driver = drive(ui, sides.clone(), settings, now_ms, wall);
+    let _driver = drive(
+        ui,
+        sides.clone(),
+        settings,
+        now_ms,
+        wall,
+        Rc::new(save_soc_state),
+    );
     let mut port = can::Bus::open(env_or("VCU_PORT_CAN", "can0"));
     let mut stbd = can::Bus::open(env_or("VCU_STBD_CAN", "can1"));
     ui.show().map_err(slint_error)?;
@@ -213,6 +285,14 @@ pub fn run(window: &Rc<MinimalSoftwareWindow>, ui: &Display) -> Result<(), Box<d
             })
             .collect();
         unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout.as_millis() as _) };
+    }
+    {
+        let sides = sides.borrow();
+        for side in [SideName::Port, SideName::Stbd] {
+            if let Some(soc) = sides.side(side).soc_est() {
+                save_soc_state(side, soc, false);
+            }
+        }
     }
     eprintln!("exiting");
     Ok(())

@@ -10,7 +10,7 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferTyp
 use slint::platform::{Platform, WindowAdapter};
 use slint::{ComponentHandle, PhysicalSize};
 use vcu_display::vcu_core::range::{RangeInput, RangeWindow, range_view};
-use vcu_display::{Display, HEIGHT, Palette, SideView, WIDTH, range_data};
+use vcu_display::{Display, HEIGHT, Palette, SideView, SocAnchor, WIDTH, range_data};
 
 static START: OnceLock<Instant> = OnceLock::new();
 
@@ -58,6 +58,7 @@ fn sample(soc: i32, mppt: [f32; 4], charger: i32, house: [i32; 3], propulsion: i
     SideView {
         online: true,
         soc,
+        bms_soc: soc,
         shore: charger >= 0,
         shore_v: if charger >= 0 { 240 } else { 0 },
         solar_a: solar,
@@ -87,9 +88,10 @@ pub fn screenshot(
     ui.show().map_err(slint_error)?;
     let mut buffer = vec![Rgb565Pixel(0); (WIDTH * HEIGHT) as usize];
 
-    // Underway with the 2/2 split: port heating and cooking, starboard on its
-    // base load; then the same at the dock on shore power
-    let port = sample(64, [26.0, 26.0, -1.0, -1.0], -1, [6, 12, 25], 70, "10h");
+    // Underway with the 2/2 split: port heating and cooking (with BMS drift
+    // visible), starboard on its base load; then the same at the dock on shore power
+    let mut port = sample(64, [26.0, 26.0, -1.0, -1.0], -1, [6, 12, 25], 70, "10h");
+    port.bms_soc = 49;
     let stbd = sample(71, [-1.0, -1.0, 29.0, 29.0], 78, [15, 0, 0], 0, "5:45");
     ui.set_scale_max(100);
     let shots = [
@@ -145,6 +147,22 @@ pub fn screenshot(
         ui.set_range(range_data(v.as_ref(), RangeWindow::Today, now));
         shoot(name)?;
     }
+
+    // The settings view, with SOC anchor controls
+    ui.set_port_soc(SocAnchor {
+        has_soc: true,
+        soc: 64,
+        has_bms: true,
+        bms_soc: 49,
+    });
+    ui.set_stbd_soc(SocAnchor {
+        has_soc: true,
+        soc: 71,
+        has_bms: true,
+        bms_soc: 71,
+    });
+    ui.set_page(2);
+    shoot("settings")?;
     Ok(())
 }
 

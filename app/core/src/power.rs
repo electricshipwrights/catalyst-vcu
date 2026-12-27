@@ -52,7 +52,10 @@ impl Eta {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PowerView {
+    /// Coulomb-counted SOC estimate (0–100%).
     pub soc: f64,
+    /// Raw BMS-reported SOC (0–100%).
+    pub bms_soc: f64,
     pub shore: bool,
     /// 120 or 240 on shore power when the charger says; `None` otherwise.
     pub shore_v: Option<i32>,
@@ -142,6 +145,7 @@ pub fn power_view(reading: Option<&Reading>, smoothing: Smoothing) -> Option<Pow
     let soc = r.live.soc;
     Some(PowerView {
         soc,
+        bms_soc: r.live.bms_soc,
         shore: r.live.shore,
         shore_v: r.live.shore_v.filter(|_| r.live.shore),
         solar_a: js_round(solar) as i32,

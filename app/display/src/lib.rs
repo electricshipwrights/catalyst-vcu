@@ -47,6 +47,45 @@ impl Sides {
             self.stbd.ingest(id, ext, data, at);
         }
     }
+
+    pub fn side(&self, side: SideName) -> &Side {
+        match side {
+            SideName::Port => &self.port,
+            SideName::Stbd => &self.stbd,
+        }
+    }
+
+    pub fn side_mut(&mut self, side: SideName) -> &mut Side {
+        match side {
+            SideName::Port => &mut self.port,
+            SideName::Stbd => &mut self.stbd,
+        }
+    }
+}
+
+/// Callback for persisting coulomb-counted SOC (`manual` is true on user
+/// re-anchor, false on throttled periodic saves).
+pub type SocSaver = Rc<dyn Fn(SideName, f64, bool)>;
+
+/// Minimum time between background SOC saves (30 s), and minimum delta (0.1%).
+const SOC_SAVE_INTERVAL_MS: f64 = 30_000.0;
+const SOC_SAVE_MIN_DELTA: f64 = 0.1;
+
+/// Parse a persisted SOC value (`0.0..=100.0`).
+pub fn parse_soc(s: &str) -> Option<f64> {
+    let v: f64 = s.trim().parse().ok()?;
+    (v.is_finite() && (0.0..=100.0).contains(&v)).then_some(v)
+}
+
+pub fn soc_anchor(side: &Side) -> SocAnchor {
+    let soc = side.soc_est();
+    let bms = side.bms_soc();
+    SocAnchor {
+        has_soc: soc.is_some(),
+        soc: soc.map_or(0, |v| v.round() as i32),
+        has_bms: bms.is_some(),
+        bms_soc: bms.map_or(0, |v| v.round() as i32),
+    }
 }
 
 /// Settings the readings depend on; theme and input live in the UI's globals.
@@ -104,6 +143,7 @@ pub fn side_view(v: Option<PowerView>) -> SideView {
     SideView {
         online: true,
         soc: v.soc.round() as i32,
+        bms_soc: v.bms_soc.round() as i32,
         shore: v.shore,
         shore_v: v.shore_v.unwrap_or(0),
         solar_a: v.solar_a,
@@ -224,12 +264,15 @@ pub struct Driver {
 /// Pushes readings to the UI at 10 Hz. `now_ms` is a monotonic clock in
 /// milliseconds, the same one frames are stamped with; `wall` is the display's
 /// own time of day, for the range view when the boat's isn't on the bus.
+/// `save_soc` is called immediately when the user re-anchors SOC and at most
+/// every 30 s while coulomb counting moves.
 pub fn drive(
     ui: &Display,
     sides: Rc<RefCell<Sides>>,
     settings: Rc<Settings>,
     now_ms: fn() -> f64,
     wall: WallClock,
+    save_soc: SocSaver,
 ) -> Driver {
     let range = Rc::new(RefCell::new(RangeState::default()));
     let update_range: Rc<dyn Fn()> = {
@@ -269,6 +312,60 @@ pub fn drive(
         }
     });
 
+    // Track last saved (soc, at_ms) per side [port, stbd] for throttled persistence.
+    let saved_soc: Rc<RefCell<[Option<(f64, f64)>; 2]>> = Rc::new(RefCell::new([None, None]));
+    {
+        let sides_ref = sides.borrow();
+        let now = now_ms();
+        let mut s = saved_soc.borrow_mut();
+        s[0] = sides_ref.port.soc_est().map(|v| (v, now));
+        s[1] = sides_ref.stbd.soc_est().map(|v| (v, now));
+        ui.set_port_soc(soc_anchor(&sides_ref.port));
+        ui.set_stbd_soc(soc_anchor(&sides_ref.stbd));
+    }
+
+    let apply_anchor = {
+        let (weak, sides, saved_soc, save_soc) =
+            (ui.as_weak(), sides.clone(), saved_soc.clone(), save_soc.clone());
+        Rc::new(move |side: SideName, pct: f64| {
+            let pct = pct.clamp(0.0, 100.0);
+            let now = now_ms();
+            let mut sides = sides.borrow_mut();
+            sides.side_mut(side).reset_soc(pct);
+            saved_soc.borrow_mut()[side as usize] = Some((pct, now));
+            save_soc(side, pct, true);
+            if let Some(ui) = weak.upgrade() {
+                ui.set_port_soc(soc_anchor(&sides.port));
+                ui.set_stbd_soc(soc_anchor(&sides.stbd));
+            }
+        })
+    };
+    let side_from = |idx: i32| if idx == 1 { SideName::Stbd } else { SideName::Port };
+    ui.on_soc_step({
+        let (sides, apply_anchor) = (sides.clone(), apply_anchor.clone());
+        move |idx, delta| {
+            let side = side_from(idx);
+            let cur = sides.borrow().side(side).soc_est();
+            if let Some(cur) = cur {
+                apply_anchor(side, (cur.round() + f64::from(delta)).clamp(0.0, 100.0));
+            }
+        }
+    });
+    ui.on_soc_set({
+        let apply_anchor = apply_anchor.clone();
+        move |idx, pct| apply_anchor(side_from(idx), f64::from(pct))
+    });
+    ui.on_soc_sync_bms({
+        let (sides, apply_anchor) = (sides.clone(), apply_anchor);
+        move |idx| {
+            let side = side_from(idx);
+            let bms = sides.borrow().side(side).bms_soc();
+            if let Some(bms) = bms {
+                apply_anchor(side, bms);
+            }
+        }
+    });
+
     let readings = Timer::default();
     let weak = ui.as_weak();
     let mut scale = AutoScale::default();
@@ -290,6 +387,29 @@ pub fn drive(
         ui.set_scale_max(scale.push(now, need) as i32);
         ui.set_port(side_view(port));
         ui.set_stbd(side_view(stbd));
+        ui.set_port_soc(soc_anchor(&sides.port));
+        ui.set_stbd_soc(soc_anchor(&sides.stbd));
+
+        // Throttled background persistence of coulomb-counted SOC
+        {
+            let mut saved = saved_soc.borrow_mut();
+            for side in [SideName::Port, SideName::Stbd] {
+                if let Some(est) = sides.side(side).soc_est() {
+                    let slot = &mut saved[side as usize];
+                    let should_save = match *slot {
+                        None => true,
+                        Some((last, at)) => {
+                            (est - last).abs() >= SOC_SAVE_MIN_DELTA
+                                && now - at >= SOC_SAVE_INTERVAL_MS
+                        }
+                    };
+                    if should_save {
+                        *slot = Some((est, now));
+                        save_soc(side, est, false);
+                    }
+                }
+            }
+        }
 
         // The range view, kept current so it opens ready; leaving it forgets
         // the speed and window picked there, like the prototype
