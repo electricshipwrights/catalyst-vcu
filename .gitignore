@@ -2,3 +2,4 @@ app/target/*
 spike/*
 tools/__pycache__/*
 pcan-can-eth-gateway-main/*
+catalyst-vcu-win10.zip
